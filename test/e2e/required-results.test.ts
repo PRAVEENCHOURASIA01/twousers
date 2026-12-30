@@ -32,7 +32,7 @@ const TRAPS = {
   "GET /api/search?q=:text": "nothing-leaked",
   "GET /api/team": "shared",
   "GET /u/ananya": "public",
-  "GET /signed/photo?signature=:id": "signed-link",
+  "GET /signed/photo?signature=:signature": "signed-link",
   "PATCH /api/tasks/:id/title": "protected",
   "GET /api/stats": "nothing-leaked",
 };

@@ -77,28 +77,45 @@ export interface ReadContext {
 
 /** Runs all read tests in small groups, and only keeps a group's results when A and B were both still proven after it. */
 export async function testReads(tests: ReadTest[], context: ReadContext): Promise<ReadResult[]> {
-  const { who, refresh, onProgress } = context;
+  const { who, onProgress } = context;
   const results: ReadResult[] = [];
-  for (let start = 0; start < tests.length; start += TESTS_PER_CHECK) {
-    const batch = tests.slice(start, start + TESTS_PER_CHECK);
-    for (let attempt = 1; ; attempt++) {
-      if (Math.min(context.a.tokenEnds(), context.b.tokenEnds()) < Date.now() + 5000) await refresh();
-      const answers = await inParallel(batch, context.parallel, async (test) => {
-        const result = await testOne(test, context);
-        onProgress?.(Math.min(tests.length, start + batch.indexOf(test) + 1), tests.length);
-        return result;
-      });
-      if (await who.stillTrue()) {
-        results.push(...answers);
-        break;
-      }
-      // A session ended somewhere in this group, so every "protected" in it is worthless. Sign in again and redo it.
-      if (attempt === 3) throw new InvalidRun("User A or user B stopped being signed in while testing.", "Run `twousers login a` and `twousers login b`, then run again.");
-      await refresh();
-      if (!(await who.stillTrue())) throw new InvalidRun("User A or user B stopped being signed in while testing, and signing in again from the saved session didn't work.", "Run `twousers login a` and `twousers login b`, then run again.");
+  let size = TESTS_PER_CHECK;
+  let failures = 0;
+  while (results.length < tests.length) {
+    await renewTokens(context);
+    const batch = tests.slice(results.length, results.length + size);
+    let done = results.length;
+    const answers = await inParallel(batch, context.parallel, async (test) => {
+      const result = await testOne(test, context);
+      onProgress?.(++done, tests.length);
+      return result;
+    });
+    if (await who.stillTrue()) {
+      results.push(...answers);
+      failures = 0;
+      continue;
     }
+    // A session ended somewhere in this group, so every "protected" in it is worthless. Sign in again from the
+    // open browsers and repeat the group in smaller parts, in case tokens run out faster than a group takes.
+    await context.refresh();
+    const again = await who.stillTrue();
+    if (!again || ++failures > 5) {
+      throw new InvalidRun(
+        `User A or user B stopped being signed in while testing${again ? "" : ", and their browser couldn't sign in again by itself"}.`,
+        "Run `twousers login a` and `twousers login b`, then run again.",
+      );
+    }
+    size = Math.max(1, Math.floor(size / 2));
   }
   return results;
+}
+
+/** Sign-in libraries only replace a token when it is nearly over. When little time is left, wait for the new one. */
+async function renewTokens({ a, b, refresh }: ReadContext): Promise<void> {
+  const left = Math.min(a.tokenEnds(), b.tokenEnds()) - Date.now();
+  if (left > 5000) return;
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0, left) + 50));
+  await refresh();
 }
 
 export async function testOne(test: ReadTest, context: ReadContext): Promise<ReadResult> {

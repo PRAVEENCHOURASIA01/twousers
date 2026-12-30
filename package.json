@@ -54,8 +54,10 @@
     "@axe-core/playwright": "^4.14.1",
     "@fontsource-variable/jetbrains-mono": "^6.0.1",
     "@fontsource-variable/schibsted-grotesk": "^6.0.1",
+    "@supabase/supabase-js": "^2.121.0",
     "@types/node": "^26.6.12",
     "fast-check": "^5.0.1",
+    "rolldown": "^1.6.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

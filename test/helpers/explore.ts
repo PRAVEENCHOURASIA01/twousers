@@ -5,7 +5,7 @@ import { Limiter } from "../../src/limiter.js";
 import { saveSession, type Session } from "../../src/session.js";
 
 /** Signs in to a practice app through its real sign-in page. */
-export async function signIn(browser: Browser, url: string, user: PracticeUser): Promise<Session> {
+export async function signIn(browser: Browser, url: string, user: Pick<PracticeUser, "email" | "password">): Promise<Session> {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(`${url}/login`);

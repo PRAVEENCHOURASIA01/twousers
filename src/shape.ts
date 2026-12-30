@@ -1,5 +1,6 @@
 import type { HttpRequest } from "./types.js";
 import { graphqlOperations } from "./graphql.js";
+import { isSignatureName } from "./judge/signed.js";
 
 /** Query names that only exist to avoid caches or to carry framework details. */
 const NOISE_PARAMS = new Set(["_rsc", "_", "cb", "nocache", "cachebuster"]);
@@ -29,6 +30,8 @@ function shapeOfSegment(segment: string, index: number): string {
 }
 
 function shapeOfParam(name: string, value: string): string {
+  // A shape ends up in reports, so it must never hold a token.
+  if (isSignatureName(name)) return ":signature";
   if (looksLikeId(value)) return ":id";
   // PostgREST filters such as user_id=eq.7f3a...
   const filter = /^(\w+)\.(.+)$/.exec(value);

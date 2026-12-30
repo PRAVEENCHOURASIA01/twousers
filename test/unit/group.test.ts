@@ -16,6 +16,7 @@ describe("address shapes", () => {
     ["/search?q=blue%20pot", "/search?q=:text"],
     ["/settings?tab=billing", "/settings?tab=billing"],
     ["/notes?_rsc=1x2y", "/notes"],
+    ["/photo?token=abc&size=2", "/photo?size=:id&token=:signature"],
     ["/app#/notes/12", "/app#/notes/:id"],
     ["/help#contact", "/help"],
     ["/index.html", "/index.html"],
