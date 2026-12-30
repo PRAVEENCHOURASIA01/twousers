@@ -3,7 +3,7 @@
 Tick a box only after its check passes.
 
 - [x] **0. Setup:** tool check, `CLAUDE.md`, `PLAN.md`, project skeleton in strict TypeScript.
-- [ ] **1. Practice app:** all 8 leaks and all traps, with tests proving each behaves as described, in both leaky and fixed modes.
+- [x] **1. Practice app:** all 8 leaks and all traps, with tests proving each behaves as described, in both leaky and fixed modes.
 - [ ] **2. Judge:** every rule and its tests, using saved requests and no browser.
 - [ ] **3. Explorer:** network guard first, then exploring. No sign-out or delete ever reaches the app.
 - [ ] **4. Full run:** every row of "Required results" passes.
