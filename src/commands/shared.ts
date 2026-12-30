@@ -48,6 +48,7 @@ export function createContext(project: string, flags: Flags): Context {
 async function ask(question: string): Promise<string | null> {
   if (!process.stdin.isTTY) return null;
   const reader = createInterface({ input: process.stdin, output: process.stderr });
+  reader.on("SIGINT", () => process.kill(process.pid, "SIGINT")); // handled in interrupt.ts, like everywhere else
   try {
     return (await reader.question(question)).trim();
   } finally {
@@ -66,7 +67,7 @@ export const say = ({ screen }: Context, text = ""): void => screen.write(text =
 /** Starts a browser, and offers to download one if the computer has none. */
 export function startBrowser(context: Context, options: { headless: boolean; args?: string[] }): ReturnType<typeof launchBrowser> {
   return launchBrowser(options, async () => {
-    const yes = await confirm(context, "No browser is installed. Download Chromium from Playwright, about 150 MB?");
+    const yes = await confirm(context, "No browser is installed. Download Chromium from Playwright? It is 300 to 500 MB, depending on your system.");
     if (!yes) return false;
     const cli = join(createRequire(import.meta.url).resolve("playwright-core/package.json"), "..", "cli.js");
     return new Promise((resolve) => spawn(process.execPath, [cli, "install", "chromium"], { stdio: ["ignore", "inherit", "inherit"] }).on("exit", (code) => resolve(code === 0)).on("error", () => resolve(false)));

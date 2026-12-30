@@ -107,8 +107,9 @@ describe("choosing what to repeat", () => {
         exchange(req("/auth/refresh", { method: "POST", body: {} }), json({})),
         exchange(req("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: {} }), json({})),
         exchange(req("/graphql", { method: "POST", body: { query: "{ a }" } }), json({})),
+        exchange(req("/api/filter", { method: "POST", body: { tag: "refreshing drinks" } }), json({})), // listed in readOnlyPosts, or it would have been stopped
       ),
-    ).toEqual(["/ok", "/user-data.js", "/graphql"]);
+    ).toEqual(["/ok", "/user-data.js", "/api/filter", "/graphql"]);
   });
   it("repeats the full page, not the preview Next.js loads ahead of time, in any order", () => {
     const preview = exchange(req("/notes/1?_rsc=1a2b", { headers: { rsc: "1", "next-router-prefetch": "1" } }), { status: 200, headers: { "content-type": "text/x-component" }, body: Buffer.from('0:["$","p",null,{}]') });

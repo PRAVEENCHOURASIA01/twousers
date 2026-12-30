@@ -69,8 +69,9 @@ function isSessionRefresh(request: HttpRequest, url: URL): boolean {
   const body = request.body?.toString("utf8") ?? "";
   const grant = url.searchParams.get("grant_type") ?? /"?grant_type"?\s*[=:]\s*"?([\w-]+)/.exec(body)?.[1];
   if (grant) return grant === "refresh_token"; // Supabase, Firebase, Auth0, Keycloak and other OAuth servers
-  if (/\/(auth|session|sessions|token|tokens|oauth|v\d+)\/(.*\/)?(refresh|refresh[-_]token|token[-_]refresh)\/?$/i.test(url.pathname)) return true;
-  if (/^\/(refresh|refresh[-_]token)\/?$/i.test(url.pathname)) return true;
+  // Common names for the same thing in apps with their own sign-in. "/orders/refresh" could mean anything, so it isn't one.
+  if (/\/(auth|oauth2?|sessions?|tokens?|login|jwt)\/(refresh|refresh[-_]token|token[-_]refresh)\/?$/i.test(url.pathname)) return true;
+  if (/^(\/api)?(\/v\d+)?\/(refresh|refresh[-_]token|token[-_]refresh)\/?$/i.test(url.pathname)) return true;
   if (/\/v1\/client\/sessions\/[^/]+\/tokens(\/[^/]+)?$/.test(url.pathname)) return true; // Clerk
   if (/\/v1\/accounts:lookup$/.test(url.pathname)) return true; // Firebase: reads the signed-in user
   const cognito = request.headers["x-amz-target"] ?? "";

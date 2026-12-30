@@ -96,7 +96,7 @@ Only with `--test-writes` ([`testWrite`](../src/replay/writes.ts), [`judgeWrite`
 4. **Read the record again as A.** Only if the marker is there, it is a leak.
 5. Put the original value back as A, and read again to be sure.
 
-A `200` alone proves nothing: `PATCH /api/tasks/401/title` in Leaky Notes answers `{"ok":true}` to everyone but ignores strangers. If B's change landed on B's *own* record, as with `PATCH /api/profile`, that is put back as well. Pressing Ctrl+C in the middle waits until the record is as it was.
+A `200` alone proves nothing: `PATCH /api/tasks/401/title` in Leaky Notes answers `{"ok":true}` to everyone but ignores strangers. If B's change landed on B's *own* record, as with `PATCH /api/profile`, that is put back as well. If a session ended during such a test, a refusal says nothing, so the session is renewed and the change is tried again. Pressing Ctrl+C in the middle waits until the record is as it was.
 
 Deleting, creating, and anything about payments, invitations, messages, passwords, emails or permissions is never tried.
 

@@ -20,19 +20,19 @@ function choices(): BrowserChoice[] {
 }
 
 /** Starts a browser. When none is installed, it calls `offerDownload`, which must ask the person first. */
-export async function launchBrowser(options: LaunchOptions, offerDownload?: () => Promise<boolean>): Promise<Browser> {
+export async function launchBrowser(options: LaunchOptions, offerDownload?: () => Promise<boolean>, launch: (options: LaunchOptions) => Promise<Browser> = (all) => chromium.launch(all)): Promise<Browser> {
   // Keeps frames from other sites in the same process, so the network guard sees their requests too.
   const args = ["--disable-site-isolation-trials", ...(options.args ?? [])];
   let lastError = "";
   for (const choice of choices()) {
     try {
       // Ctrl+C is handled in interrupt.ts. By default Playwright would end the program at once.
-      return await chromium.launch({ ...options, ...choice.options, args, handleSIGINT: false, handleSIGTERM: false });
+      return await launch({ ...options, ...choice.options, args, handleSIGINT: false, handleSIGTERM: false });
     } catch (error) {
       lastError = String((error as Error).message).split("\n")[0]!;
     }
   }
-  if (offerDownload && (await offerDownload())) return chromium.launch({ ...options, args, handleSIGINT: false, handleSIGTERM: false });
+  if (offerDownload && (await offerDownload())) return launch({ ...options, args, handleSIGINT: false, handleSIGTERM: false });
   throw new SetupError(
     `I couldn't start a browser. ${/not found|doesn't exist/i.test(lastError) ? "Chrome, Edge and Chromium don't seem to be installed." : lastError}`,
     "Install Google Chrome, or run: npx playwright-core install chromium",

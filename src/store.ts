@@ -12,7 +12,9 @@ export const FOLDER = ".twousers";
 /** Creates `.twousers/` for the owner only, and makes sure git never picks it up. */
 export async function openFolder(project: string, sub = ""): Promise<string> {
   const folder = join(project, FOLDER);
-  await mkdir(folder, { recursive: true, mode: 0o700 });
+  await mkdir(folder, { recursive: true, mode: 0o700 }).catch((error: Error) => {
+    throw new SetupError(`I couldn't create the folder .twousers here. ${error.message.split(",")[0]}.`, "Run the command in a folder where you may create files.");
+  });
   await chmod(folder, 0o700).catch(() => {}); // not supported everywhere
   await writeFile(join(folder, ".gitignore"), "*\n");
   const inside = join(folder, sub);

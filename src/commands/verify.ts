@@ -1,14 +1,13 @@
 import type { Browser } from "playwright-core";
 import { loadConfig, type Config } from "../config.js";
 import { explore, type Exploration } from "../explore/explorer.js";
-import { uninterrupted } from "../interrupt.js";
 import { seriousness } from "../judge/group.js";
 import type { Verdict } from "../judge/judge.js";
 import type { WriteVerdict } from "../judge/writes.js";
 import { Limiter } from "../limiter.js";
 import { parseAppAddress, SetupError } from "../ownership.js";
-import { testOne, type ReadContext } from "../replay/reads.js";
-import { testWrite } from "../replay/writes.js";
+import { testReads, type ReadContext } from "../replay/reads.js";
+import { testChanges } from "../replay/writes.js";
 import { connect, type Connected } from "../run.js";
 import { paint } from "../report/terminal.js";
 import { fingerprint, loadRun, type LastRun, type SavedTest } from "../store.js";
@@ -80,22 +79,15 @@ async function testAgain(context: Context, config: Config, browser: Browser, las
     // Values are only known by their fingerprint, which is enough to tell whether B had seen them before.
     const seen = new Set(last.seen);
     const seenByOthers = { has: (value: string) => seen.has(fingerprint(value)) } as ReadonlySet<string>;
-    const verdicts: (Verdict | WriteVerdict)[] = [];
-    for (const saved of tests) {
-      const request = withSignIn(saved, connected);
-      if (saved.change) {
-        const test = { key: saved.key, shape: saved.shape, page: saved.page, request };
-        verdicts.push((await uninterrupted(() => testWrite(test, { a: asA, b: asB, recordedByA: a.recorder.exchanges }))).outcome);
-        continue;
-      }
-      const reads: ReadContext = {
-        a: asA, b: asB, visitor: connected.visitor, who: connected.who, parallel: 1, refresh: connected.refresh, seenByOthers,
-        reachedByB: new Set(saved.reachedByB ? [saved.key] : []), reachedByVisitor: new Set(saved.reachedByVisitor ? [saved.key] : []),
-      };
-      verdicts.push((await testOne({ key: saved.key, shape: saved.shape, page: saved.page, request }, reads)).outcome);
-    }
+    const reads: ReadContext = {
+      a: asA, b: asB, visitor: connected.visitor, who: connected.who, parallel: 1, refresh: connected.refresh, seenByOthers,
+      reachedByB: new Set(tests.filter(({ reachedByB }) => reachedByB).map(({ key }) => key)),
+      reachedByVisitor: new Set(tests.filter(({ reachedByVisitor }) => reachedByVisitor).map(({ key }) => key)),
+    };
+    const again = (change: boolean) => tests.filter((saved) => saved.change === change).map((saved) => ({ key: saved.key, shape: saved.shape, page: saved.page, request: withSignIn(saved, connected) }));
+    const results = [...(await testReads(again(false), reads)), ...(await testChanges(again(true), { a: asA, b: asB, who: connected.who, recordedByA: a.recorder.exchanges, refresh: connected.refresh }))];
     await connected.confirm();
-    return verdicts;
+    return results.map(({ outcome }) => outcome);
   } finally {
     await Promise.allSettled([a, b, n].map(({ page }) => page.context().close()));
   }

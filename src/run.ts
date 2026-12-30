@@ -4,7 +4,6 @@ import type { Exchange, Person } from "./types.js";
 import type { Session } from "./session.js";
 import { explore, type Exploration } from "./explore/explorer.js";
 import { isThirdParty } from "./hosts.js";
-import { uninterrupted } from "./interrupt.js";
 import { findIds, idFromToken } from "./judge/identity.js";
 import { hasText } from "./judge/proof.js";
 import { read } from "./judge/read.js";
@@ -17,7 +16,7 @@ import { CookieJar } from "./replay/cookies.js";
 import { Identity, isAuthHeader } from "./replay/identity.js";
 import { chooseReads, testReads, type ReadContext, type ReadResult } from "./replay/reads.js";
 import { InvalidRun, WhoIsWho } from "./replay/who.js";
-import { chooseWrites, testWrite, type WriteResult } from "./replay/writes.js";
+import { chooseWrites, notPutBack, testChanges, type WriteResult } from "./replay/writes.js";
 import { addSecret, secretsInSession } from "./secrets.js";
 import { requestKey } from "./shape.js";
 
@@ -131,14 +130,13 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
 
     // 3. Only when asked: try A's changes as B, one at a time.
     const changes = chooseWrites(a.recorder.stopped, mayTest);
-    const writes: WriteResult[] = [];
-    if (testWrites) {
-      for (const test of changes.tests) {
-        onProgress?.({ stage: "testing-changes", done: writes.length, total: changes.tests.length });
-        writes.push(await uninterrupted(() => testWrite(test, { a: asA, b: asB, recordedByA: a.recorder.exchanges })));
-      }
-    }
-    await connected.confirm();
+    const total = changes.tests.length;
+    const writes = testWrites ? await testChanges(changes.tests, { a: asA, b: asB, who, recordedByA: a.recorder.exchanges, refresh: connected.refresh, onProgress: (count) => onProgress?.({ stage: "testing-changes", done: count, total }) }) : [];
+    await connected.confirm().catch((error: unknown) => {
+      // An invalid run has no report, but a record that is still changed must be mentioned anyway.
+      const changed = writes.filter(({ restored }) => !restored).map(notPutBack).join(" ");
+      throw error instanceof InvalidRun && changed ? new InvalidRun(`${error.message} ${changed}`, error.next) : error;
+    });
 
     const whoPage = (identity: Identity, list: Exchange[]): string[] => {
       const proof = who.proofOf(identity);
@@ -213,10 +211,12 @@ export async function connect(options: { config: Config; sessions: RunOptions["s
   const mayTest = (host: string): boolean => approved.has(host) && !isThirdParty(host);
   const usable = (list: Exchange[]): Exchange[] => list.filter(({ request }) => mayTest(new URL(request.url).host));
   const unapprovedHosts = [...a.recorder.dataHosts.keys()].filter((host) => !approved.has(host) && !isThirdParty(host)).sort();
+  const whoami = config.whoami ? new URL(config.whoami, app.origin) : undefined;
+  if (whoami && !mayTest(whoami.host)) throw new SetupError(`"whoami" points at ${whoami.host}, which isn't part of your app.`, `Use an address of ${app.host}, or add ${whoami.host} to "apiHosts" in twousers.config.json if it is your own API.`);
   const who = new WhoIsWho({
     a: asA, b: asB, visitor,
     recordedByA: usable(a.recorder.exchanges), recordedByB: usable(b.recorder.exchanges),
-    whoami: config.whoami ? new URL(config.whoami, app.origin).href : undefined,
+    whoami: whoami?.href,
   });
   const refresh = async (): Promise<void> => {
     await Promise.all([[a, "a", asA] as const, [b, "b", asB] as const].map(async ([{ page, pages, recorder }, name, identity]) => {

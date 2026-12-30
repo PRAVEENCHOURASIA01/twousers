@@ -77,7 +77,8 @@ function tellsMore(x: Exchange, y: Exchange, person: Person): boolean {
 
 /** Repeating a session refresh could end the session, so those are never tests. Only GraphQL and listed reads are left. */
 function isRefresh(request: HttpRequest): boolean {
-  return graphqlOperations(request) === null && /refresh|\/tokens?(\/|$)|accounts:lookup/i.test(request.url + (request.body?.toString("utf8") ?? "").slice(0, 500));
+  if (graphqlOperations(request) !== null) return false;
+  return /refresh|\/tokens?(\/|$)|accounts:lookup/i.test(new URL(request.url).pathname) || /refresh_token/.test(`${request.url} ${request.body?.toString("utf8") ?? ""}`);
 }
 
 export interface ReadContext {
@@ -130,7 +131,7 @@ export async function testReads(tests: ReadTest[], context: ReadContext): Promis
 }
 
 /** Sign-in libraries only replace a token when it is nearly over. When little time is left, wait for the new one. */
-async function renewTokens({ a, b, refresh }: ReadContext): Promise<void> {
+export async function renewTokens({ a, b, refresh }: Pick<ReadContext, "a" | "b" | "refresh">): Promise<void> {
   const left = Math.min(a.tokenEnds(), b.tokenEnds()) - Date.now();
   if (left > 5000) return;
   await new Promise((resolve) => setTimeout(resolve, Math.max(0, left) + 50));

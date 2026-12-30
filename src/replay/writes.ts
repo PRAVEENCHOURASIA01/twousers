@@ -6,7 +6,10 @@ import { read } from "../judge/read.js";
 import { judgeWrite, type WriteEvidence, type WriteVerdict } from "../judge/writes.js";
 import { requestKey, shapeOfRequest, shapeOfUrl } from "../shape.js";
 import { words } from "../explore/skip.js";
+import { uninterrupted } from "../interrupt.js";
 import type { Identity } from "./identity.js";
+import { renewTokens } from "./reads.js";
+import { InvalidRun, type WhoIsWho } from "./who.js";
 
 const PER_SHAPE = 3;
 /** Section 6: never test changes about money, invitations, messages, passwords, emails or permissions. */
@@ -93,10 +96,37 @@ export interface WriteContext {
   b: Identity;
   /** What A saw while exploring, used to find where a change can be read back. */
   recordedByA: Exchange[];
+  /** Renews both sessions from their open browsers. */
+  refresh: () => Promise<void>;
+}
+
+/** What a person must be told when a record isn't as it was. */
+export const notPutBack = ({ field, request, original }: WriteResult): string => `I changed "${field}" at ${new URL(request.url).pathname} and could not put it back. It was "${original}". Please correct it by hand.`;
+
+/**
+ * Tries the changes one after another. A change that was seen is proven. But "refused" only counts when both people were
+ * still signed in afterwards, because an ended session is refused as well. Then the sessions are renewed and it is tried again.
+ */
+export async function testChanges(tests: WriteTest[], context: WriteContext & { who: Pick<WhoIsWho, "stillTrue">; onProgress?: (done: number) => void }): Promise<WriteResult[]> {
+  const results: WriteResult[] = [];
+  for (const test of tests) {
+    context.onProgress?.(results.length);
+    for (let attempt = 1; ; attempt++) {
+      await renewTokens(context);
+      const result = await uninterrupted(() => testWrite(test, context));
+      if (result.outcome.kind === "write-leak" || !result.restored || (await context.who.stillTrue())) {
+        results.push(result);
+        break;
+      }
+      if (attempt === 3) throw new InvalidRun("User A or user B stopped being signed in while testing changes.", "Run `npx twousers login a` and `npx twousers login b`, then run again.");
+      await context.refresh();
+    }
+  }
+  return results;
 }
 
 /** Tries one change as B, reads the record again as A, and puts the original value back. */
-export async function testWrite(test: WriteTest, { a, b, recordedByA }: WriteContext): Promise<WriteResult> {
+export async function testWrite(test: WriteTest, { a, b, recordedByA, refresh }: WriteContext): Promise<WriteResult> {
   const everyone = [a, b];
   const sendAs = async (identity: Identity, request: HttpRequest): Promise<HttpResponse | null> => {
     const prepared = identity.prepare(request, a, everyone);
@@ -122,6 +152,7 @@ export async function testWrite(test: WriteTest, { a, b, recordedByA }: WriteCon
   let restored = true;
   const putBack = async (identity: Identity, value: string, text: string): Promise<boolean> => {
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await refresh(); // the session may have ended since the change was made
       await sendAs(identity, withField(test.request, field, value));
       const now = await readAs(identity);
       if (now.length > 0 && !shows(now, text) && currentValue(now, field, test) === value) return true;

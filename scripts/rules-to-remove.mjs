@@ -51,6 +51,8 @@ export const REMOVALS = [
   { name: "repeat: the version of a page that tells the most", file: "src/replay/reads.ts", find: "if (!known || tellsMore(exchange, known, a.person!))", replace: "if (!known)" },
 
   // Section 6. Changes
+  { name: "changes: refused only counts while both are signed in", file: "src/replay/writes.ts", find: " || (await context.who.stillTrue())) {", replace: " || true) {" },
+  { name: "changes: renew the session to put a record back", file: "src/replay/writes.ts", find: "if (attempt > 0) await refresh();", replace: "" },
   { name: "changes: the marker decides", file: WRITES, find: "if (markerFoundAfterB) return { kind: \"write-leak\" };", replace: "" },
   { name: "changes: a 200 alone is not a leak", file: WRITES, find: "if (markerFoundAfterB) return", replace: "if (markerFoundAfterB || asB?.status === 200) return" },
   { name: "changes: must be readable", file: WRITES, find: "if (!canReadBack) return", replace: "if (false) return" },

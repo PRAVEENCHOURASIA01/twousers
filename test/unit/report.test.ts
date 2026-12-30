@@ -5,7 +5,7 @@ import { buildReport, type Finding, type Report } from "../../src/report/build.j
 import type { RunOutcome } from "../../src/run.js";
 import { renderReport } from "../../src/report/html.js";
 import { marksOf, snippet, SNIPPET_LENGTH } from "../../src/report/snippet.js";
-import { paint, printReport, type Screen } from "../../src/report/terminal.js";
+import { createScreen, paint, printReport, type Screen } from "../../src/report/terminal.js";
 import { thing, wordsFor } from "../../src/report/words.js";
 import type { Result } from "../../src/findings.js";
 import { Redactor } from "../../src/redact.js";
@@ -81,6 +81,28 @@ describe("the HTML report", () => {
   });
   it("marks A's data with a letter as well as a colour", () => {
     expect(renderReport(report())).toMatch(/<mark class="a"><span class="together"><span class="tag">A/);
+  });
+});
+
+describe("notes at the top of the report", () => {
+  const notes = (change: object): string[] => {
+    const exploration = { recorder: { exchanges: [], stopped: [], sockets: new Set() }, pages: ["/", "/a"], limits: [], forms: [], uploads: 0, skipped: [], views: 0 };
+    return buildReport({ app: "http://x", people: { a: A, b: B }, explorations: { a: exploration, b: exploration, n: exploration }, reads: [], writes: [], leftOut: 0, changesLeftAlone: [], testedWrites: true, sawSecret: { a: true, b: true }, unapprovedHosts: [], thirdParties: [], secrets: new Set(), started: new Date(0), seconds: 1, ...change } as unknown as RunOutcome).warnings;
+  };
+  it("are empty for a normal run", () => expect(notes({})).toEqual([]));
+  it("say that the test is weak when A's secret never appeared, was never given, or only one page was found", () => {
+    expect(notes({ sawSecret: { a: false, b: true } })).toEqual(["I never saw A's secret text, so this test is weak. Save it in a private note or profile field and run again."]);
+    expect(notes({ people: { a: { email: A.email, ids: [] }, b: B } })[0]).toMatch(/^No secret text was given for user A, so this test is weak\./);
+    const lonely = { recorder: { exchanges: [], stopped: [], sockets: new Set() }, pages: ["/"], limits: [], forms: [], uploads: 0, skipped: [], views: 0 };
+    expect(notes({ explorations: { a: lonely, b: lonely, n: lonely } })[0]).toContain("only found one page");
+  });
+  it("say it first and clearly when a record couldn't be put back", () => {
+    const write = { key: "k", shape: "PATCH /notes/:id", request: req("/notes/7", { method: "PATCH", body: {} }), page: "/", outcome: { kind: "write-leak" }, field: "title", original: "Don't panic", marker: "twousers 1", restored: false, statusForB: 200 };
+    expect(notes({ writes: [write], sawSecret: { a: false, b: true } })[0]).toBe('I changed "title" at /notes/7 and could not put it back. It was "Don\'t panic". Please correct it by hand.');
+  });
+  it("mention a public page that shows A's secret text", () => {
+    const answer = json({});
+    expect(notes({ reads: [{ key: "k", shape: "GET /p", request: req("/p"), page: "/", asA: answer, asB: answer, outcome: { kind: "public", showsSecret: true } }] })[0]).toContain("/p by following links, and it shows user A's secret text");
   });
 });
 
@@ -193,6 +215,18 @@ describe("the terminal", () => {
     printReport(value, screen, "/tmp/report.html");
     return out;
   };
+  it("follows NO_COLOR, FORCE_COLOR and whether anybody is watching", () => {
+    const colour = (isTTY: boolean, env: Record<string, string>) => {
+      const before = { ...process.env };
+      Object.assign(process.env, { NO_COLOR: "", FORCE_COLOR: "", TERM: "xterm", ...env });
+      try {
+        return createScreen({ isTTY, columns: 80, write: () => true } as unknown as NodeJS.WriteStream).colour;
+      } finally {
+        for (const name of ["NO_COLOR", "FORCE_COLOR", "TERM"]) before[name] === undefined ? delete process.env[name] : (process.env[name] = before[name]);
+      }
+    };
+    expect([colour(true, {}), colour(true, { NO_COLOR: "1" }), colour(false, {}), colour(false, { FORCE_COLOR: "1" }), colour(true, { TERM: "dumb" }), colour(true, { NO_COLOR: "1", FORCE_COLOR: "1" })]).toEqual([true, false, false, true, false, false]);
+  });
   it("without colour, still says whose data it is", () => {
     const out = print(false);
     expect(out).not.toContain("\u001B");

@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { checkConfig } from "../../src/config.js";
+import { isThirdParty } from "../../src/hosts.js";
+import { requireDisposable } from "../../src/run.js";
 import { createProof, isLocalAddress, parseAppAddress, requireControl } from "../../src/ownership.js";
 import { status } from "../helpers/fixtures.js";
 
@@ -37,6 +40,23 @@ describe("local addresses", () => {
     "ftp://localhost",
   ])("%s does not", (address) => {
     expect(isLocalAddress(address)).toBe(false);
+  });
+});
+
+describe("testing changes", () => {
+  const config = (app: string, disposableData?: boolean) => checkConfig({ app, disposableData, users: { a: { email: "a@x.y" }, b: { email: "b@x.y" } } });
+  it("is allowed on this computer, and elsewhere only when the data may be thrown away", () => {
+    expect(() => requireDisposable(config("http://localhost:3000"))).not.toThrow();
+    expect(() => requireDisposable(config("https://staging.example.com", true))).not.toThrow();
+    expect(() => requireDisposable(config("https://staging.example.com"))).toThrow(/edit real records/);
+    expect(() => requireDisposable(config("https://staging.example.com", "yes" as never))).toThrow(/edit real records/);
+  });
+});
+
+describe("other companies' services", () => {
+  it("are recognised with their subdomains, and look-alikes are not", () => {
+    for (const host of ["api.stripe.com", "o1.ingest.sentry.io", "www.google-analytics.com:443", "stripe.com"]) expect(isThirdParty(host)).toBe(true);
+    for (const host of ["notstripe.com", "stripe.com.example.org", "localhost:4000", "api.example.com"]) expect(isThirdParty(host)).toBe(false);
   });
 });
 

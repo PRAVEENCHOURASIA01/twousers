@@ -23,6 +23,7 @@ describe("reads are allowed", () => {
     ["Firebase", "/v1/token?key=abc", "grant_type=refresh_token&refresh_token=x"],
     ["Auth0", "/oauth/token", { grant_type: "refresh_token", refresh_token: "x" }],
     ["a common custom address", "/api/auth/refresh", {}],
+    ["another common address", "/api/v1/refresh-token", {}],
     ["Clerk", "/v1/client/sessions/sess_1/tokens", {}],
   ])("a session refresh: %s", (_, address, body) => expect(allowed(address, { method: "POST", body })).toBe(true));
   it("an address listed in readOnlyPosts", () => {
@@ -67,6 +68,9 @@ describe("everything else is stopped", () => {
   });
   it("a Next.js server action, even at a listed address", () => {
     expect(allowed("/api/filter", { method: "POST", headers: { "next-action": "7f3a" }, body: "[]" })).toBe(false);
+  });
+  it.each(["/v1/orders/refresh", "/api/notes/refresh", "/auth/users/5/refresh", "/refresh/all", "/api/feeds/refresh_token/apply"])("POST %s, which refreshes something else than a session", (address) => {
+    expect(allowed(address, { method: "POST", body: {} })).toBe(false);
   });
   it("signing in again is not a refresh", () => {
     expect(allowed("/auth/v1/token?grant_type=password", { method: "POST", body: { email: "x" } })).toBe(false);

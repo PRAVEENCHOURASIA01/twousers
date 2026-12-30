@@ -12,7 +12,7 @@ That needs Node.js 22.12 or newer and no setup. It starts a small practice app o
 
 ![A finding. "Anyone signed in can read other people's notes", GET /api/notes/:id. Two columns, "What A sees" and "What B got", both show the same note with user A's secret text marked in blue.](docs/finding.png)
 
-Blue is always A's data. Blue in B's column is a leak.
+Blue is always A's data. Blue in B's column is a leak. See the [whole sample report](https://twousers.vercel.app/sample-report) on [twousers.vercel.app](https://twousers.vercel.app).
 
 ## Why this check
 

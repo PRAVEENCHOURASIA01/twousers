@@ -4,6 +4,7 @@ import { isSuccess } from "../judge/judge.js";
 import { ownersIn } from "../judge/proof.js";
 import { read } from "../judge/read.js";
 import { Redactor } from "../redact.js";
+import { notPutBack } from "../replay/writes.js";
 import type { RunOutcome } from "../run.js";
 import { shapeOfRequest } from "../shape.js";
 import { VERSION } from "../version.js";
@@ -96,11 +97,11 @@ function answerFor(leaks: number, checks: number): string {
 function warningsFor(outcome: RunOutcome): string[] {
   const { people, sawSecret, reads, writes } = outcome;
   const warnings: string[] = [];
-  for (const write of writes.filter(({ restored }) => !restored)) {
-    warnings.push(`I changed "${write.field}" at ${new URL(write.request.url).pathname} and could not put it back. It was "${write.original}". Please correct it by hand.`);
-  }
+  warnings.push(...writes.filter(({ restored }) => !restored).map(notPutBack));
   if (!people.a.secret) warnings.push("No secret text was given for user A, so this test is weak. Save a short secret in a private note or profile field, add it to twousers.config.json and run again.");
   else if (!sawSecret.a) warnings.push("I never saw A's secret text, so this test is weak. Save it in a private note or profile field and run again.");
+  const { pages, views } = outcome.explorations.a;
+  if (pages.length === 1 && views === 0) warnings.push('I only found one page as user A, so this test is weak. Add more addresses to "startPages" in twousers.config.json and run again.');
   for (const { request, outcome: result } of reads) {
     if (result.kind === "public" && result.showsSecret) warnings.push(`A signed-out visitor reaches ${new URL(request.url).pathname} by following links, and it shows user A's secret text. If that isn't meant to be public, it is a leak.`);
   }
