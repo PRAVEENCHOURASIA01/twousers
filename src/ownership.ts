@@ -55,7 +55,7 @@ export function isLocalAddress(input: string): boolean {
 
 /**
  * Rule 1: only apps the person controls. Local addresses work directly. Any other host must serve the
- * token from `twousers init`. Runs at the start of every run, and nothing can turn it off.
+ * token from `npx twousers init`. Runs at the start of every run, and nothing can turn it off.
  */
 export async function requireControl(appAddress: string, proof: string | undefined, get: (url: string) => Promise<HttpResponse>): Promise<void> {
   const app = parseAppAddress(appAddress);
@@ -63,7 +63,7 @@ export async function requireControl(appAddress: string, proof: string | undefin
 
   const address = `${app.origin}${PROOF_PATH}`;
   if (!proof || !/^twousers-[0-9a-f]{48}$/.test(proof)) {
-    throw new SetupError(`${app.host} isn't a local address, and the config has no proof that you control it.`, "Run `twousers init` to create one.");
+    throw new SetupError(`${app.host} isn't a local address, and the config has no proof that you control it.`, "Run `npx twousers init` to create one.");
   }
   const { status, body } = await get(address);
   if (status >= 300 && status < 400) {

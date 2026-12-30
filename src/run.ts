@@ -1,4 +1,4 @@
-import type { Browser } from "playwright-core";
+import type { Browser, BrowserContextOptions } from "playwright-core";
 import type { Config } from "./config.js";
 import type { Exchange, Person } from "./types.js";
 import type { Session } from "./session.js";
@@ -13,7 +13,7 @@ import { Limiter } from "./limiter.js";
 import { parseAppAddress, requireControl, SetupError, isLocalAddress } from "./ownership.js";
 import { send } from "./replay/client.js";
 import { CookieJar } from "./replay/cookies.js";
-import { Identity } from "./replay/identity.js";
+import { Identity, isAuthHeader } from "./replay/identity.js";
 import { chooseReads, testReads, type ReadContext, type ReadResult } from "./replay/reads.js";
 import { InvalidRun, WhoIsWho } from "./replay/who.js";
 import { chooseWrites, testWrite, type WriteResult } from "./replay/writes.js";
@@ -29,6 +29,7 @@ export interface RunOptions {
   /** How many tests run at the same time. */
   parallel?: number;
   onProgress?: (progress: Progress) => void;
+  contextOptions?: BrowserContextOptions;
   /** Lets tests end a session at the worst moment. */
   beforeTesting?: () => Promise<void> | void;
 }
@@ -43,7 +44,7 @@ export type Progress =
 export interface RunOutcome {
   app: string;
   people: { a: Person; b: Person };
-  explorations: Record<"a" | "b" | "n", Exploration>;
+  explorations: Explorations;
   reads: ReadResult[];
   writes: WriteResult[];
   /** Read tests not run because enough requests of the same shape were tested. */
@@ -61,6 +62,8 @@ export interface RunOutcome {
   reachedByB: ReadonlySet<string>;
   reachedByVisitor: ReadonlySet<string>;
   seenByOthers: ReadonlySet<string>;
+  /** Pages that show who is signed in, so `verify` can prove it again quickly. */
+  whoPages: { a: string[]; b: string[] };
 }
 
 /** Explores the app as A, B and a signed-out visitor, proves who is who, then repeats A's requests as B. */
@@ -72,7 +75,7 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
   await requireControl(config.app, config.proof, async (url) => (await send({ method: "GET", url, headers: {}, body: null })).response);
   if (testWrites) requireDisposable(config);
   if (config.users.a.email.toLowerCase() === config.users.b.email.toLowerCase()) {
-    throw new InvalidRun("User A and user B have the same email in the config.", "TwoUsers needs two different accounts. Create a second test user in your app and run `twousers init` again.");
+    throw new InvalidRun("User A and user B have the same email in the config.", "TwoUsers needs two different accounts. Create a second test user in your app and run `npx twousers init` again.");
   }
 
   // 1. Explore as all three at the same time, each in a separate browser context.
@@ -83,6 +86,7 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
       who, app, deadline, limiter,
       session: who === "n" ? null : sessions[who],
       startPages: config.startPages, readOnlyPosts: config.readOnlyPosts, skipWords: config.skipWords, maxPages: config.limits.pages,
+      ...(options.contextOptions ? { contextOptions: options.contextOptions } : {}),
       onPage: (count) => {
         pages[who] = count;
         onProgress?.({ stage: "exploring", pages: { ...pages } });
@@ -94,54 +98,22 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
   try {
     if (failed) throw failed.reason;
     const [a, b, n] = done as [Exploration, Exploration, Exploration];
-    if (a.pages.length === 0) throw new SetupError(`${app.origin} didn't open.`, "Start your app first, then run `twousers run` again.");
+    if (a.pages.length === 0) throw new SetupError(`${app.origin} didn't open.`, "Start your app first, then run `npx twousers run` again.");
     return await test({ a, b, n });
   } finally {
     await Promise.allSettled(done.map(({ page }) => page.context().close()));
   }
 
-  async function test(explorations: Record<"a" | "b" | "n", Exploration>): Promise<RunOutcome> {
+  async function test(explorations: Explorations): Promise<RunOutcome> {
     const { a, b, n } = explorations;
-    const secrets = { a: secretsInSession(sessions.a), b: secretsInSession(sessions.b), n: new Set<string>() };
-    const jars = { a: new CookieJar(), b: new CookieJar(), n: new CookieJar() };
-    const takeOver = async (who: "a" | "b" | "n"): Promise<void> => {
-      jars[who].replaceAll(await explorations[who].page.context().cookies());
-      for (const value of jars[who].values()) addSecret(secrets[who], value);
-      for (const headers of explorations[who].recorder.sentHeaders.values()) {
-        for (const value of headers.get("authorization") ?? []) addSecret(secrets[who], value);
-      }
-    };
-    await Promise.all([takeOver("a"), takeOver("b"), takeOver("n")]);
-
-    const persons = findPeople(config, { a: a.recorder.exchanges, b: b.recorder.exchanges }, secrets);
-    const identity = (who: "a" | "b" | "n"): Identity =>
-      new Identity({ who, person: who === "n" ? null : persons[who], jar: jars[who], sent: explorations[who].recorder.sentHeaders, secrets: secrets[who], limiter });
-    const [asA, asB, visitor] = [identity("a"), identity("b"), identity("n")];
-
-    // Files that downloaded instead of opening are fetched directly, as the person who found the link.
-    for (const [who, exploration] of [[asA, a], [asB, b], [visitor, n]] as const) {
-      for (const request of exploration.downloads) exploration.recorder.add({ request, response: await who.send(request), resourceType: "download" });
-    }
-
-    await options.beforeTesting?.();
-    onProgress?.({ stage: "checking-people" });
-    const approved = new Set([app.host, ...config.apiHosts]);
-    const mayTest = (host: string): boolean => approved.has(host) && !isThirdParty(host);
-    const usable = (list: Exchange[]): Exchange[] => list.filter(({ request }) => mayTest(new URL(request.url).host));
-    const unapprovedHosts = [...a.recorder.dataHosts.keys()].filter((host) => !approved.has(host) && !isThirdParty(host)).sort();
-    const who = new WhoIsWho({
-      a: asA, b: asB, visitor,
-      recordedByA: usable(a.recorder.exchanges), recordedByB: usable(b.recorder.exchanges),
-      whoami: config.whoami ? new URL(config.whoami, app.origin).href : undefined,
+    const connected = await connect({
+      config, sessions, explorations, limiter,
+      beforeProof: async () => {
+        await options.beforeTesting?.();
+        onProgress?.({ stage: "checking-people" });
+      },
     });
-    try {
-      await who.establish();
-    } catch (error) {
-      if (error instanceof InvalidRun && unapprovedHosts.length > 0) {
-        throw new InvalidRun(error.message, `Your app gets its data from ${unapprovedHosts.join(", ")}. If that is your own API, add it to "apiHosts" in twousers.config.json and run again.`);
-      }
-      throw error;
-    }
+    const { asA, asB, visitor, who, persons, secrets, mayTest, unapprovedHosts, takeOver } = connected;
 
     // 2. Repeat A's reads as B.
     const reached = (list: Exchange[]): Set<string> => new Set(list.filter(({ response }) => isSuccess(response)).map(({ request }) => requestKey(request)));
@@ -171,10 +143,13 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
         writes.push(await testWrite(test, { a: asA, b: asB, recordedByA: a.recorder.exchanges }));
       }
     }
-    if (!(await who.stillTrue())) {
-      throw new InvalidRun("At the end of the run, user A or user B was no longer signed in.", "Run `twousers login a` and `twousers login b`, then run again.");
-    }
+    await connected.confirm();
 
+    const whoPage = (identity: Identity, list: Exchange[]): string[] => {
+      const proof = who.proofOf(identity);
+      const page = proof && list.find(({ request }) => requestKey(request) === requestKey(proof))?.page;
+      return page ? [page] : [];
+    };
     const sees = (list: Exchange[], person: Person): boolean => !!person.secret && list.some(({ response }) => isSuccess(response) && hasText(read(response), person.secret!));
     return {
       app: app.origin,
@@ -190,8 +165,77 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
       started,
       seconds: (Date.now() - started.getTime()) / 1000,
       reachedByB: context.reachedByB, reachedByVisitor: context.reachedByVisitor, seenByOthers: context.seenByOthers,
+      whoPages: { a: whoPage(asA, a.recorder.exchanges), b: whoPage(asB, b.recorder.exchanges) },
     };
   }
+}
+
+type Explorations = Record<"a" | "b" | "n", Exploration>;
+
+export interface Connected {
+  asA: Identity;
+  asB: Identity;
+  visitor: Identity;
+  who: WhoIsWho;
+  persons: Record<"a" | "b", Person>;
+  secrets: Record<"a" | "b" | "n", Set<string>>;
+  mayTest: (host: string) => boolean;
+  unapprovedHosts: string[];
+  /** Copies the newest cookies and tokens from a person's open browser. */
+  takeOver: (who: "a" | "b" | "n") => Promise<void>;
+  /** Throws when A and B can no longer be proven. Must run after the last test. */
+  confirm: () => Promise<void>;
+}
+
+/** Takes over the sessions of the open browsers and proves who is who. Nothing is tested before this succeeds. */
+export async function connect(options: { config: Config; sessions: RunOptions["sessions"]; explorations: Explorations; limiter: Limiter; beforeProof?: () => Promise<void> }): Promise<Connected> {
+  const { config, sessions, explorations, limiter } = options;
+  const { a, b, n } = explorations;
+  const app = parseAppAddress(config.app);
+  const secrets = { a: secretsInSession(sessions.a), b: secretsInSession(sessions.b), n: new Set<string>() };
+  const jars = { a: new CookieJar(), b: new CookieJar(), n: new CookieJar() };
+  const takeOver = async (who: "a" | "b" | "n"): Promise<void> => {
+    jars[who].replaceAll(await explorations[who].page.context().cookies());
+    for (const value of jars[who].values()) addSecret(secrets[who], value);
+    for (const headers of explorations[who].recorder.sentHeaders.values()) {
+      for (const [name, values] of headers) if (isAuthHeader(name, "", new Set())) for (const value of values) addSecret(secrets[who], value);
+    }
+  };
+  await Promise.all([takeOver("a"), takeOver("b"), takeOver("n")]);
+
+  const persons = findPeople(config, { a: a.recorder.exchanges, b: b.recorder.exchanges }, secrets);
+  const identity = (who: "a" | "b" | "n"): Identity =>
+    new Identity({ who, person: who === "n" ? null : persons[who], jar: jars[who], sent: explorations[who].recorder.sentHeaders, secrets: secrets[who], limiter });
+  const [asA, asB, visitor] = [identity("a"), identity("b"), identity("n")];
+
+  // Files that downloaded instead of opening are fetched directly, as the person who found the link.
+  for (const [who, exploration] of [[asA, a], [asB, b], [visitor, n]] as const) {
+    for (const request of exploration.downloads) exploration.recorder.add({ request, response: await who.send(request), resourceType: "download" });
+  }
+
+  await options.beforeProof?.();
+  const approved = new Set([app.host, ...config.apiHosts]);
+  const mayTest = (host: string): boolean => approved.has(host) && !isThirdParty(host);
+  const usable = (list: Exchange[]): Exchange[] => list.filter(({ request }) => mayTest(new URL(request.url).host));
+  const unapprovedHosts = [...a.recorder.dataHosts.keys()].filter((host) => !approved.has(host) && !isThirdParty(host)).sort();
+  const who = new WhoIsWho({
+    a: asA, b: asB, visitor,
+    recordedByA: usable(a.recorder.exchanges), recordedByB: usable(b.recorder.exchanges),
+    whoami: config.whoami ? new URL(config.whoami, app.origin).href : undefined,
+  });
+  try {
+    await who.establish();
+  } catch (error) {
+    if (error instanceof InvalidRun && unapprovedHosts.length > 0) {
+      throw new InvalidRun(error.message, `Your app gets its data from ${unapprovedHosts.join(", ")}. If that is your own API, add it to "apiHosts" in twousers.config.json and run again.`);
+    }
+    throw error;
+  }
+  const confirm = async (): Promise<void> => {
+    if (await who.stillTrue()) return;
+    throw new InvalidRun("At the end of the run, user A or user B was no longer signed in.", "Run `npx twousers login a` and `npx twousers login b`, then run again.");
+  };
+  return { asA, asB, visitor, who, persons, secrets, mayTest, unapprovedHosts, takeOver, confirm };
 }
 
 /** Changing data is only allowed on this machine, or where the owner says the data may be thrown away. */

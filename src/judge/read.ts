@@ -20,6 +20,8 @@ export interface Reading {
   /** The separate values worth comparing between two answers. */
   values: Set<string>;
   bytes: Buffer;
+  /** The answer as a person would read it, used to show the proof in a report. */
+  display: string;
   /** For JSON answers: the parsed value. */
   json?: unknown;
 }
@@ -35,11 +37,11 @@ export function read(response: HttpResponse): Reading {
 
 function readNow({ headers, body }: HttpResponse): Reading {
   const type = (headers["content-type"] ?? "").toLowerCase();
-  if (body.length === 0) return { kind: "empty", text: "", fields: [], values: new Set(), bytes: body };
+  if (body.length === 0) return { kind: "empty", text: "", fields: [], values: new Set(), bytes: body, display: "" };
 
   if (!isText(type, body)) {
     const fingerprint = createHash("sha256").update(body).digest("hex");
-    return { kind: "file", text: "", fields: [], values: new Set([`file ${fingerprint}`]), bytes: body };
+    return { kind: "file", text: "", fields: [], values: new Set([`file ${fingerprint}`]), bytes: body, display: readableBytes(body) };
   }
   const text = body.toString("utf8");
   if (type.includes("json") || /^\s*[[{]/.test(text)) {
@@ -57,6 +59,7 @@ function readNow({ headers, body }: HttpResponse): Reading {
     fields: embedded,
     values: distinctive([...embedded.map((field) => field.value), ...lines]),
     bytes: body,
+    display: text,
   };
 }
 
@@ -93,7 +96,7 @@ function readJson(json: unknown, bytes: Buffer): Reading {
     }
   };
   walk(json, "", "");
-  return { kind: "json", text: tidy(texts.join("\n")), fields, values: distinctive(fields.map((field) => field.value)), bytes, json };
+  return { kind: "json", text: tidy(texts.join("\n")), fields, values: distinctive(fields.map((field) => field.value)), bytes, json, display: JSON.stringify(json, null, 2) };
 }
 
 const HIDDEN = new Set(["style", "template", "noscript"]);
@@ -134,8 +137,9 @@ function readHtml(html: string, bytes: Buffer): Reading {
   };
   visit(parse(html));
 
+  const display = [...new Set([...chunks.map(tidy).filter(Boolean), ...fields.map(({ name, value }) => `${name}: ${value}`)])].join("\n");
   const text = [chunks.join(" "), joined, ...embedded, ...embedded.map(unescape), ...fields.map((field) => field.value)].map(tidy).join("\n");
-  return { kind: "html", text, fields, values: distinctive([...chunks, ...fields.map((field) => field.value)]), bytes };
+  return { kind: "html", text, fields, values: distinctive([...chunks, ...fields.map((field) => field.value)]), bytes, display };
 }
 
 /** Finds `"name": value` pairs inside scripts and streamed page data, also when the quotes are escaped. */
@@ -153,6 +157,18 @@ function unescape(text: string): string {
     .replace(/\\u([0-9a-f]{4})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
     .replace(/\\+(["'/])/g, "$1")
     .replace(/\\+n/g, "\n");
+}
+
+/** Shows the readable parts of a binary file, with the rest as dots. */
+function readableBytes(bytes: Buffer): string {
+  return bytes
+    .toString("utf8")
+    .replace(/\0/g, "")
+    .replace(/[^\p{L}\p{N}\p{P}\p{Zs}\p{Sc}\n]|\uFFFD/gu, "\u0001")
+    .split(/\u0001+/)
+    .map((part) => (/\p{L}{2,}[\s,.:;]+\p{L}{2,}/u.test(part) ? part : "")) // random bytes rarely form two words
+    .join("\u00B7\u00B7\u00B7")
+    .replace(/(\u00B7\u00B7\u00B7)+/g, "\u00B7\u00B7\u00B7");
 }
 
 export function tidy(text: string): string {

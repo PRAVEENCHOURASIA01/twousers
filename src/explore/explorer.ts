@@ -21,6 +21,8 @@ export interface ExploreOptions {
   /** When exploring must stop, as a `Date.now()` time. */
   deadline: number;
   limiter: Limiter;
+  /** Opens only the start pages, without following links or clicking. Used by `verify`. */
+  onlyStartPages?: boolean;
   session: Session | null;
   onPage?: (pages: number, address: string) => void;
   contextOptions?: BrowserContextOptions;
@@ -190,6 +192,7 @@ export async function explore(browser: Browser, options: ExploreOptions): Promis
     result.pages.push(address);
     options.onPage?.(result.pages.length, address);
     if (opened === "file") continue; // the browser still shows the page before it
+    if (options.onlyStartPages) continue;
     enqueue(page.url()); // a redirect may have led somewhere new
     await clickThrough(address);
   }

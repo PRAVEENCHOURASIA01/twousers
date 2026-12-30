@@ -7,6 +7,11 @@ import { send } from "./client.js";
 
 const AUTH_NAME = /^(proxy-)?authorization$|auth|token|csrf|xsrf|session|jwt|api-?key|secret|credential/i;
 
+/** True for headers that say who is asking: Authorization, CSRF tokens and similar, or any header that holds a known secret. */
+export function isAuthHeader(name: string, value: string, secrets: ReadonlySet<string>): boolean {
+  return AUTH_NAME.test(name) || /^(Bearer|Basic|Token)\s/i.test(value) || secrets.has(value);
+}
+
 export interface Prepared {
   request: HttpRequest;
   /** Set when the request can't be sent honestly as this person. */
@@ -38,10 +43,6 @@ export class Identity {
     return this.sent.get(host)?.get(header) ?? [];
   }
 
-  #isAuth(name: string, value: string): boolean {
-    return AUTH_NAME.test(name) || /^(Bearer|Basic|Token)\s/i.test(value) || this.secrets.has(value);
-  }
-
   /** The newest value of a header this person sent, but not one that `others` send too. */
   #own(host: string, name: string, others: Identity[]): string | undefined {
     const values = this.valuesOf(host, name);
@@ -61,7 +62,7 @@ export class Identity {
 
     for (const [name, value] of Object.entries(request.headers)) {
       if (name === "cookie" || name === "if-none-match" || name === "if-modified-since") continue;
-      if (!from.#isAuth(name, value)) {
+      if (!isAuthHeader(name, value, from.secrets)) {
         headers[name] = value;
         continue;
       }
@@ -80,7 +81,9 @@ export class Identity {
 
     if (this !== from) {
       const carried = `${request.url}\n${safeDecode(request.url)}\n${request.body?.toString("utf8") ?? ""}`;
-      if ([...from.secrets].some((secret) => secret.length >= 16 && carried.includes(secret))) {
+      // Values that both people have are shared keys, not a session.
+      const personal = [...from.secrets].filter((secret) => secret.length >= 16 && !everyone.some((other) => other !== from && other.secrets.has(secret)));
+      if (personal.some((secret) => carried.includes(secret))) {
         problem = `The request itself carries user ${from.who.toUpperCase()}'s session token, so sending it as someone else would prove nothing.`;
       }
     }

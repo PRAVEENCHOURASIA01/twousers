@@ -5,6 +5,8 @@ export interface TokenApp {
   url: string;
   apiUrl: string;
   log: { method: string; url: string; userId: string | null }[];
+  /** Every token handed out, so a test can prove that none is written anywhere. */
+  issued: string[];
   endSessions(userId: string): void;
   close(): Promise<unknown>;
 }

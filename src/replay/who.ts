@@ -82,6 +82,11 @@ export class WhoIsWho {
     return { method: "GET", url, headers, body: null };
   }
 
+  /** The requests that proved who is who, for `verify` to use again. */
+  proofOf(identity: Identity): HttpRequest | undefined {
+    return this.#proofs.get(identity)?.request;
+  }
+
   /** True when both people can still be proven right now. */
   async stillTrue(): Promise<boolean> {
     const { a, b } = this.#options;
@@ -99,19 +104,19 @@ export class WhoIsWho {
     const wrongPerson = (identity: Identity, seen: string): InvalidRun =>
       new InvalidRun(
         `The browser for user ${identity.who.toUpperCase()} seems to be signed in as ${seen}, not ${identity.person!.email}.`,
-        `Both sessions must belong to different people. Run \`twousers login ${identity.who}\` and sign in as ${identity.person!.email}.`,
+        `Both sessions must belong to different people. Run \`npx twousers login ${identity.who}\` and sign in as ${identity.person!.email}.`,
       );
     if (sameAccount) return wrongPerson(other, email);
     if (candidates === 0 && identityCandidates(other.person!, self.person!, recorded).length > 0) return wrongPerson(self, other.person!.email);
     if (candidates > 0) {
       return new InvalidRun(
         `I couldn't prove that ${name} (${email}) is signed in. Their session may have ended.`,
-        `Run \`twousers login ${self.who}\` to sign in again, then \`twousers run\`.`,
+        `Run \`npx twousers login ${self.who}\` to sign in again, then \`npx twousers run\`.`,
       );
     }
     return new InvalidRun(
       `I never saw the email or user id of ${name} (${email}) in an answer that needs a sign-in, so I can't tell who is who.`,
-      `Check that the email in twousers.config.json is right and run \`twousers login ${self.who}\` again. If your app never shows it, add a "whoami" address that returns the signed-in person, such as "/api/me".`,
+      `Check that the email in twousers.config.json is right and run \`npx twousers login ${self.who}\` again. If your app never shows it, add a "whoami" address that returns the signed-in person, such as "/api/me".`,
     );
   }
 }

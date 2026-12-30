@@ -102,7 +102,7 @@ export async function testReads(tests: ReadTest[], context: ReadContext): Promis
     if (!again || ++failures > 5) {
       throw new InvalidRun(
         `User A or user B stopped being signed in while testing${again ? "" : ", and their browser couldn't sign in again by itself"}.`,
-        "Run `twousers login a` and `twousers login b`, then run again.",
+        "Run `npx twousers login a` and `npx twousers login b`, then run again.",
       );
     }
     size = Math.max(1, Math.floor(size / 2));

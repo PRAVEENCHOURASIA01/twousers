@@ -39,7 +39,7 @@ type Loose = Record<string, unknown>;
 /** Checks a config and fills in the defaults. Every problem says which setting is wrong. */
 export function checkConfig(value: unknown): Config {
   const problem = (message: string): never => {
-    throw new SetupError(`${CONFIG_FILE}: ${message}`, "Fix it by hand, or run `twousers init` to write a new one.");
+    throw new SetupError(`${CONFIG_FILE}: ${message}`, "Fix it by hand, or run `npx twousers init` to write a new one.");
   };
   if (value === null || typeof value !== "object") return problem("it must hold an object.");
   const input = value as Loose;
@@ -85,12 +85,12 @@ export async function loadConfig(folder: string): Promise<Config> {
   try {
     text = await readFile(join(folder, CONFIG_FILE), "utf8");
   } catch {
-    throw new SetupError(`There is no ${CONFIG_FILE} in this folder.`, "Run `twousers init` first, or `twousers demo` to try it on a practice app.");
+    throw new SetupError(`There is no ${CONFIG_FILE} in this folder.`, "Run `npx twousers init` first, or `npx twousers demo` to try it on a practice app.");
   }
   try {
     return checkConfig(JSON.parse(text));
   } catch (error) {
     if (error instanceof SetupError) throw error;
-    throw new SetupError(`${CONFIG_FILE} isn't valid JSON. ${(error as Error).message}`, "Fix it by hand, or run `twousers init` to write a new one.");
+    throw new SetupError(`${CONFIG_FILE} isn't valid JSON. ${(error as Error).message}`, "Fix it by hand, or run `npx twousers init` to write a new one.");
   }
 }

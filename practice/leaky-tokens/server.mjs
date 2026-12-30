@@ -22,6 +22,7 @@ export async function startLeakyTokens({ fixed = false, tokenSeconds = 4, port =
   const signingKey = randomBytes(32);
   const refreshTokens = new Map();
   const log = [];
+  const issued = [];
 
   const sign = (text) => createHmac("sha256", signingKey).update(text).digest("base64url");
   const pack = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -29,7 +30,9 @@ export async function startLeakyTokens({ fixed = false, tokenSeconds = 4, port =
     const head = `${pack({ alg: "HS256", typ: "JWT" })}.${pack({ sub: person.id, exp: Math.floor(Date.now() / 1000) + tokenSeconds, jti: randomUUID() })}`;
     const refreshToken = `rt_${randomBytes(24).toString("hex")}`;
     refreshTokens.set(refreshToken, person.id);
-    return { accessToken: `${head}.${sign(head)}`, refreshToken };
+    const accessToken = `${head}.${sign(head)}`;
+    issued.push(accessToken, refreshToken);
+    return { accessToken, refreshToken };
   };
   const whoSent = (request) => {
     const [head, body, signature] = (request.headers.authorization ?? "").replace("Bearer ", "").split(".");
@@ -94,7 +97,7 @@ export async function startLeakyTokens({ fixed = false, tokenSeconds = 4, port =
   });
   const url = await listen(web, port);
   const close = (server) => new Promise((resolve) => (server.close(resolve), server.closeAllConnections()));
-  return { url, apiUrl, log, endSessions: (id) => refreshTokens.forEach((owner, token) => owner === id && refreshTokens.delete(token)), close: () => Promise.all([close(web), close(api)]) };
+  return { url, apiUrl, log, issued, endSessions: (id) => refreshTokens.forEach((owner, token) => owner === id && refreshTokens.delete(token)), close: () => Promise.all([close(web), close(api)]) };
 }
 
 /** One page that shows a different view for each address, and keeps its tokens in IndexedDB. */
