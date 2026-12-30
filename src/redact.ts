@@ -3,7 +3,7 @@ import { signatureParams } from "./judge/signed.js";
 const HIDDEN = "[hidden]";
 
 /** Things that look like a key or token, whoever they belong to. */
-const PATTERNS = [
+export const KEY_PATTERNS = [
   /eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]*/g, // JSON Web Tokens
   /\b(sk|pk|rk)_(live|test)_\w{8,}/g, // Stripe
   /\bsk-[\w-]{16,}/g, // OpenAI, Anthropic
@@ -35,7 +35,7 @@ export class Redactor {
   text(text: string): string {
     let clean = text;
     for (const secret of this.#secrets) if (clean.includes(secret)) clean = clean.split(secret).join(HIDDEN);
-    for (const pattern of PATTERNS) clean = clean.replace(pattern, HIDDEN);
+    for (const pattern of KEY_PATTERNS) clean = clean.replace(pattern, HIDDEN);
     return clean;
   }
 

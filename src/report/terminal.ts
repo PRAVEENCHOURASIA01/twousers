@@ -16,7 +16,7 @@ export function createScreen(stream: NodeJS.WriteStream = process.stderr): Scree
 }
 
 /** Escape characters in an app's answer could move the cursor or change the window title, so they are removed. */
-const clean = (text: string): string => text.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
+export const clean = (text: string): string => text.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
 
 /** The same idea as in the report: A's data is blue, B's is orange, and a letter says so without colour. */
 export function paint(screen: Screen) {

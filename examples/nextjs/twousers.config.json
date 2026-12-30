@@ -1,0 +1,7 @@
+{
+  "app": "http://localhost:3000/",
+  "users": {
+    "a": { "email": "ananya@test.local", "secret": "the spare key is under the blue pot" },
+    "b": { "email": "bilal@test.local", "secret": "my interview at Meridian is on Friday" }
+  }
+}

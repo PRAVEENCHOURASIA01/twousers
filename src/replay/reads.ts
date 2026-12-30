@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Exchange, HttpRequest, HttpResponse } from "../types.js";
+import type { Exchange, HttpRequest, HttpResponse, Person } from "../types.js";
 import { graphqlOperations } from "../graphql.js";
 import { isSuccess, judge, type Evidence, type Verdict } from "../judge/judge.js";
 import { names } from "../judge/identity.js";
@@ -35,8 +35,9 @@ export interface Candidates {
 
 /** Chooses which of A's recorded requests to repeat: successful reads on hosts that may be tested. */
 export function chooseReads(a: Identity, recorded: Exchange[], mayTest: (host: string) => boolean): Candidates {
-  const tests = new Map<string, ReadTest>();
-  for (const { request, response, page } of recorded) {
+  const best = new Map<string, Exchange>();
+  for (const exchange of recorded) {
+    const { request, response } = exchange;
     if (!isSuccess(response) && response.status !== 304) continue;
     if (!mayTest(new URL(request.url).host)) continue;
     const isRead = request.method === "GET" || (request.method === "POST" && !isRefresh(request));
@@ -44,8 +45,10 @@ export function chooseReads(a: Identity, recorded: Exchange[], mayTest: (host: s
     // Scripts, styles and fonts are the same for everyone, unless they hold A's details.
     if (STATIC_TYPES.test(response.headers["content-type"] ?? "") && findProof(a.person!, request, read(response)).length === 0) continue;
     const key = requestKey(request);
-    if (!tests.has(key)) tests.set(key, { key, shape: shapeOfRequest(request), request, page });
+    const known = best.get(key);
+    if (!known || tellsMore(exchange, known, a.person!)) best.set(key, exchange);
   }
+  const tests = new Map([...best].map(([key, { request, page }]) => [key, { key, shape: shapeOfRequest(request), request, page }]));
   const perShape = new Map<string, number>();
   const all = [...tests.values()].sort((x, y) => (x.key < y.key ? -1 : 1));
   const chosen = all.filter(({ shape }) => {
@@ -54,6 +57,22 @@ export function chooseReads(a: Identity, recorded: Exchange[], mayTest: (host: s
     return count <= PER_SHAPE;
   });
   return { tests: chosen, leftOut: all.length - chosen.length };
+}
+
+/**
+ * The same address is often asked for more than once. Next.js, for example, first loads a preview of a page without its
+ * data, and repeating only that would miss a leak. So the version that shows the most about A is the one to repeat.
+ */
+function tellsMore(x: Exchange, y: Exchange, person: Person): boolean {
+  const rank = ({ request, response, resourceType }: Exchange): number[] => [
+    findProof(person, request, read(response)).length,
+    /prefetch/.test(`${Object.keys(request.headers).join()} ${request.headers["purpose"]} ${request.headers["sec-purpose"]}`) ? 0 : 1,
+    resourceType === "document" ? 1 : 0,
+    response.body.length,
+  ];
+  const [first, second] = [rank(x), rank(y)];
+  const at = first.findIndex((value, index) => value !== second[index]);
+  return at >= 0 && first[at]! > second[at]!;
 }
 
 /** Repeating a session refresh could end the session, so those are never tests. Only GraphQL and listed reads are left. */

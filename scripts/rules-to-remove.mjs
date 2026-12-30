@@ -47,6 +47,9 @@ export const REMOVALS = [
   { name: "proof: ids only count in owner fields", file: PROOF, find: "isOwnerField(candidate) && ", replace: "" },
   { name: "proof: a longer email isn't the same email", file: PROOF, find: "return pattern.test(reading.text);", replace: "return reading.text.includes(email);" },
 
+  // What is repeated
+  { name: "repeat: the version of a page that tells the most", file: "src/replay/reads.ts", find: "if (!known || tellsMore(exchange, known, a.person!))", replace: "if (!known)" },
+
   // Section 6. Changes
   { name: "changes: the marker decides", file: WRITES, find: "if (markerFoundAfterB) return { kind: \"write-leak\" };", replace: "" },
   { name: "changes: a 200 alone is not a leak", file: WRITES, find: "if (markerFoundAfterB) return", replace: "if (markerFoundAfterB || asB?.status === 200) return" },

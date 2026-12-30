@@ -25,6 +25,8 @@ export interface WriteResult extends WriteTest {
   field: string | null;
   original: string | null;
   marker: string | null;
+  /** How the app answered user B. On its own this proves nothing. */
+  statusForB: number | null;
   /** False when something was changed and the original value could not be put back. */
   restored: boolean;
 }
@@ -101,7 +103,7 @@ export async function testWrite(test: WriteTest, { a, b, recordedByA }: WriteCon
     return prepared.problem ? null : identity.send(prepared.request);
   };
   const field = chooseField(parseBody(test.request)?.value ?? {});
-  const result = (evidence: WriteEvidence, rest: Partial<WriteResult> = {}): WriteResult => ({ ...test, field, original: null, marker: null, restored: true, ...rest, outcome: judgeWrite(evidence) });
+  const result = (evidence: WriteEvidence, rest: Partial<WriteResult> = {}): WriteResult => ({ ...test, field, original: null, marker: null, restored: true, statusForB: evidence.asB?.status ?? null, ...rest, outcome: judgeWrite(evidence) });
   if (!field) return result({ canReadBack: false, problem: "The change has no plain text field to mark." });
 
   // Where does A see this field? Ask those addresses again now, so the original value is up to date.

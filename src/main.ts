@@ -96,6 +96,7 @@ export async function main(argv: string[], project: string): Promise<number> {
       case "login": return await (await import("./commands/login.js")).login(context, target);
       case "run": return await (await import("./commands/run.js")).run(context);
       case "verify": return await (await import("./commands/verify.js")).verify(context, target);
+      case "fix": return await (await import("./commands/fix.js")).fix(context, target);
       case "report": return await (await import("./commands/report.js")).report(context);
       default: throw new SetupError(`There is no command called "${command}".`, "Run `npx twousers --help` to see every command.");
     }

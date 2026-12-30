@@ -110,6 +110,16 @@ describe("choosing what to repeat", () => {
       ),
     ).toEqual(["/ok", "/user-data.js", "/graphql"]);
   });
+  it("repeats the full page, not the preview Next.js loads ahead of time, in any order", () => {
+    const preview = exchange(req("/notes/1?_rsc=1a2b", { headers: { rsc: "1", "next-router-prefetch": "1" } }), { status: 200, headers: { "content-type": "text/x-component" }, body: Buffer.from('0:["$","p",null,{}]') });
+    const page = { ...exchange(req("/notes/1"), html(`<p>${A.secret}</p>`)), resourceType: "document" };
+    for (const recorded of [[preview, page], [page, preview]]) {
+      const [test, ...others] = chooseReads(a, recorded, () => true).tests;
+      expect(others).toEqual([]);
+      expect(test!.request.url).toBe(page.request.url);
+      expect(test!.request.headers["rsc"]).toBeUndefined();
+    }
+  });
   it("repeats at most three of a kind, and counts the rest", () => {
     const many = [1, 2, 3, 4, 5].map((id) => exchange(req(`/notes/${id}`), html("x")));
     expect(chooseReads(a, [...many, many[0]!], () => true)).toMatchObject({ tests: { length: 3 }, leftOut: 2 });
