@@ -26,7 +26,7 @@ async function failingTests(removal) {
       await writeFile(path, source.replace(removal.find, () => removal.replace));
     }
     const output = join(copy, "result.json");
-    const args = [join(root, "node_modules/vitest/vitest.mjs"), "run", "--project", "unit", "--reporter", "json", "--outputFile", output, "--maxWorkers", "2"];
+    const args = [join(root, "node_modules/vitest/vitest.mjs"), "run", "--project", "unit", "--reporter", "json", "--outputFile", output, "--maxWorkers", "2", "--exclude", "test/unit/docs.test.ts"]; // that one is about the documentation
     const exit = await run(process.execPath, args, { cwd: copy, maxBuffer: 64e6 }).catch((error) => error);
     const report = JSON.parse(await readFile(output, "utf8").catch(() => "null"));
     if (!report?.numTotalTests) return { error: `the tests didn't run: ${String(exit.stderr ?? exit.message).slice(0, 300)}` };

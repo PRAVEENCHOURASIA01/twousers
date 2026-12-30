@@ -1,0 +1,37 @@
+name: Release
+
+# Pushing a tag such as v0.1.1 proposes that version to npm. Nothing is public until the owner approves it on npmjs.com
+# with two-factor authentication. npm knows this workflow as a trusted publisher, so no npm token is stored on GitHub.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # proves to npm that this workflow is running
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false # a release never uses cached files
+      - run: npm ci --ignore-scripts
+      - name: The tag must match the version in package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:rules
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm run test:package
+      - run: npm stage publish --access public

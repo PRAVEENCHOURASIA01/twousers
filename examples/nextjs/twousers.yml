@@ -1,0 +1,32 @@
+# Copy this file to .github/workflows/ in your own project.
+# It starts your app, tests it with two test accounts, and fails the build when user B can reach user A's data.
+name: TwoUsers
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  twousers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - name: Start the app
+        run: |
+          npm start &
+          for second in $(seq 60); do curl --silent --fail --output /dev/null http://localhost:3000 && break; sleep 1; done
+      - name: Can user B see user A's data?
+        run: npx --yes twousers@0.1.0 run
+        env:
+          # Test accounts only. Add these under Settings > Secrets and variables > Actions.
+          PASSWORD_A: ${{ secrets.PASSWORD_A }}
+          PASSWORD_B: ${{ secrets.PASSWORD_B }}

@@ -11,8 +11,8 @@ Tick a box only after its check passes.
 - [x] **6. Commands and report.**
 - [x] **7. AI fix** and its measurement.
 - [x] **8. Demo site.**
-- [ ] **9. Quality:** every test in section 11 of the brief.
-- [ ] **10. Docs:** README, HOW_IT_WORKS, LEARN, SECURITY, LICENSE.
+- [x] **9. Quality:** every test in section 11 of the brief.
+- [x] **10. Docs:** README, HOW_IT_WORKS, LEARN, SECURITY, LICENSE.
 - [ ] **11. Publish:** GitHub, Vercel, npm, release workflow, checked from the outside.
 - [ ] **12. Final review:** reread the whole brief line by line, fix anything missing or weak.
 

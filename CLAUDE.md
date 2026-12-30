@@ -28,6 +28,7 @@ If the session restarts, read this file and `PLAN.md` (and `TWOUSERS_MASTER_PROM
 
 ## Exploring (`src/explore/`)
 - Three separate contexts: A, B and a signed-out visitor N, all with the same rules. Breadth first, at most 3 addresses per shape, 80 pages, 5 minutes, 5 requests a second. Say when a limit was reached.
+- `rhythm.ts` learns how long this app needs before a page is finished. `openSignedIn` in `session.ts` checks that a restored session really arrived.
 - The guard allows GET/HEAD/OPTIONS, GraphQL queries (every operation checked), session refreshes and `readOnlyPosts`. Everything else is stopped and recorded.
 - Skip links and buttons about signing out, deleting, paying, sending, inviting, cancelling, revoking, resetting. No forms, dialogs dismissed, no service workers, no other sites.
 - Other API hosts need approval in the config. Third parties are never repeated.
@@ -49,4 +50,6 @@ Only local apps, or a proven host with `"disposableData": true`. Only PATCH/PUT 
 Colour shows whose data it is: A is always blue (`#1D56C9` on `#E3ECFD`), B is always orange (`#A8480A` on `#FCEBDD`). Never use either for anything else. Colour is never the only signal. Plain English first, security terms in small text after.
 
 ## Checks
-`npm run typecheck` · `npm test` · `npm run test:e2e` · `npm run test:rules` · `npm run test:package`
+`npm run typecheck` · `npm test` · `npm run test:e2e` · `npm run test:rules` · `npm run test:package` · `npm run test:nextjs` (also with `-- --dev`)
+
+Commit only after they pass. `npm run site` rebuilds the site and the README picture from a real demo run. The docs are checked against the code by `test/unit/docs.test.ts`.

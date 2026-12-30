@@ -8,7 +8,7 @@
   },
   "files": [
     "dist",
-    "practice"
+    "practice/leaky-notes"
   ],
   "engines": {
     "node": ">=22.12"
