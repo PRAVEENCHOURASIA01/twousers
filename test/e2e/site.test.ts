@@ -42,8 +42,38 @@ describe.concurrent("the site", () => {
   it("shows the question, the command and A's secret in B's column on the first screen", async () => {
     await open("/", 1440, async (page) => {
       expect(await page.locator("h1").innerText()).toMatch(/Can\s+user B\s+see\s+user A\u2019s\s+data\?/);
-      const proof = page.locator(".side-b mark.a", { hasText: ananya.secret });
+      const proof = page.locator(".when-leaky .side-b mark.a", { hasText: ananya.secret });
       for (const part of [page.locator("#command"), proof]) expect((await part.boundingBox())!.y).toBeLessThan(800);
+    });
+  });
+
+  it.each([360, 1440])("the switch shows the corrected app, also by keyboard and without scripts, at %i px", async (width) => {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto(site.url);
+    const b = page.locator(".side-b:visible");
+    expect(await b.innerText()).toMatch(/200 OK[^]*spare key is under the blue pot/);
+    const height = (await page.locator(".example").boundingBox())!.height;
+    await page.locator("#leaky").focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await b.innerText()).toMatch(/404 Not Found[^]*"Not found"/);
+    expect(await b.locator("mark").count()).toBe(0); // no blue left in B's column
+    expect(await page.locator(".side-a:visible mark.a").count()).toBe(2); // and A still sees the note
+    expect(await page.locator(".line ins:visible").innerText()).toBe("&& n.userId === req.user.id");
+    if (width > 720) expect(Math.abs((await page.locator(".example").boundingBox())!.height - height)).toBeLessThan(4); // nothing below jumps
+    await page.getByText("Leaky app").click();
+    expect(await b.innerText()).toContain("200 OK");
+    await context.close();
+  });
+
+  it("the chart shows every request once, and its numbers match its squares", async () => {
+    await open("/", 1440, async (page) => {
+      const rows = await page.locator(".chart > li").evaluateAll((all) => all.map((row) => [parseInt(row.querySelector("b")!.textContent!), row.querySelectorAll("i").length]));
+      expect(rows.map(([said, drawn]) => said === drawn)).toEqual([true, true, true]);
+      const [real, harmless, refused] = rows.map(([said]) => said!) as [number, number, number];
+      expect(await page.locator("#chart").innerText()).toBe(`A simple check raises ${real + harmless} alarms. Only ${real} are real.`);
+      expect(await page.locator(".wide").first().innerText()).toContain(`all ${real + harmless + refused} requests`);
+      expect(await page.locator(".squares .found").count()).toBe(real);
     });
   });
 
@@ -57,8 +87,11 @@ describe.concurrent("the site", () => {
 
   it("the sample report is real demo output, labelled as the practice app, and every link into it works", async () => {
     await open("/", 1440, async (page) => {
-      const links = await page.locator(".found a").evaluateAll((all) => all.map((link) => [link.getAttribute("href")!, link.textContent!]));
+      const links = await page.locator(".found-list a").evaluateAll((all) => all.map((link) => [link.getAttribute("href")!, link.textContent!]));
       expect(links).toHaveLength(8);
+      const picture = page.locator(".picture img");
+      await picture.scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => document.querySelector<HTMLImageElement>(".picture img")!.naturalWidth > 1000);
       await page.getByRole("link", { name: "Open the whole sample report" }).click();
       await page.waitForURL("**/sample-report");
       expect(await page.locator("h1").innerText()).toBe("User B could reach user A\u2019s data in 8 places.");
