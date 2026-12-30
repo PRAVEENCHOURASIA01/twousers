@@ -56,6 +56,7 @@ h2{margin:0 0 8px;font-weight:800;font-size:1.65rem;letter-spacing:-.015em;line-
 dt{font-weight:700}
 dd{margin:2px 0 0}
 .command{display:inline-block;margin-top:4px;padding:5px 11px;background:var(--ink);color:var(--page);border-radius:5px;user-select:all}
+.doubt{margin:16px 0 0;max-width:80ch}
 .examples,.terms{margin:14px 0 0;color:var(--grey);font-size:.88rem}
 .terms{margin-top:6px}
 .not-tested{margin:18px 0 0}

@@ -1,5 +1,7 @@
 import type { Result } from "../findings.js";
 import { sortResults } from "../findings.js";
+import { isSuccess } from "../judge/judge.js";
+import { ownersIn } from "../judge/proof.js";
 import { read } from "../judge/read.js";
 import { Redactor } from "../redact.js";
 import type { RunOutcome } from "../run.js";
@@ -20,6 +22,8 @@ export interface Finding {
   why: string;
   fix: string;
   terms: string;
+  /** Something seen while exploring that speaks against this being a leak. It never changes the result. */
+  doubt: string | null;
   /** The two columns. */
   a: { heading: string; segments: Segment[] };
   b: { heading: string; segments: Segment[] };
@@ -103,10 +107,21 @@ function warningsFor(outcome: RunOutcome): string[] {
   return warnings;
 }
 
-function describe(examples: Result[], { people }: RunOutcome, redactor: Redactor, used: Set<string>): Finding {
+/** A page of someone's public profile or forum post also names its owner. Say so when similar pages are open to others. */
+function doubtAbout(main: Result, { explorations: { b, n }, people }: RunOutcome): string | null {
+  if ("field" in main || main.outcome.kind !== "leak" || main.outcome.sharedCache || main.outcome.proof.some(({ kind }) => kind === "secret")) return null;
+  const sameKind = (exploration: typeof b) => exploration.recorder.exchanges.filter(({ request, response }) => isSuccess(response) && shapeOfRequest(request) === main.shape);
+  if (sameKind(n).length > 0) return "A signed-out visitor reaches other addresses of this kind by following links. If they are all meant to be public, this isn't a leak.";
+  const othersRecords = sameKind(b).some(({ response }) => ownersIn(read(response)).some((owner) => !people.b.ids.includes(owner)));
+  return othersRecords ? "User B also opens other people's records of this kind in normal use. If everyone signed in may see them, this isn't a leak." : null;
+}
+
+function describe(examples: Result[], outcomeOfRun: RunOutcome, redactor: Redactor, used: Set<string>): Finding {
+  const { people } = outcomeOfRun;
   const main = examples[0]!;
   const { outcome } = main;
   const base = {
+    doubt: doubtAbout(main, outcomeOfRun),
     id: uniqueId(main.shape, used),
     route: main.shape,
     examples: [...new Set(examples.map(({ request }) => redactor.address(request.url)))],

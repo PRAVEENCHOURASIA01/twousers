@@ -1,7 +1,9 @@
 import type { BrowserContext, CDPSession, Frame, Page, Request, Route } from "playwright-core";
 import type { Exchange, HttpRequest } from "../types.js";
 import type { Limiter } from "../limiter.js";
-import { decide, type GuardOptions } from "./guard.js";
+import { shapeOfUrl } from "../shape.js";
+import { Rhythm } from "./rhythm.js";
+import { decide, isDevelopmentSocket, type GuardOptions } from "./guard.js";
 
 export const MAX_BODY = 5 * 1024 * 1024;
 const STATIC = new Set(["script", "stylesheet", "font", "manifest"]);
@@ -25,7 +27,12 @@ export class Recorder {
   /** Other hosts the app called for data. */
   readonly dataHosts = new Map<string, number>();
   page = "";
-  readonly #waiting = new Map<Request, number>();
+  /** The longest time to wait for a page, in milliseconds. */
+  patience = 15_000;
+  readonly rhythm = new Rhythm();
+  readonly #waiting = new Set<Request>();
+  /** Kinds of addresses that never finish, such as live streams. They only hold up the first page. */
+  readonly #endless = new Set<string>();
   readonly #captures = new Set<Promise<void>>();
   readonly #guard: GuardOptions;
   readonly #limiter: Limiter;
@@ -39,16 +46,24 @@ export class Recorder {
 
   /** Must run before the first page opens. */
   async attach(context: BrowserContext): Promise<void> {
-    await context.routeWebSocket(/.*/, async (socket) => {
+    // The page believes it is connected, but nothing is passed on in either direction. Closing the connection instead
+    // would make many apps and development servers try again without end.
+    await context.routeWebSocket(/.*/, (socket) => {
+      if (isDevelopmentSocket(socket.url(), this.#appOrigin)) return void socket.connectToServer();
       this.sockets.add(new URL(socket.url()).host + new URL(socket.url()).pathname);
-      await socket.close();
     });
     await context.route(/.*/, (route) => this.#onRoute(route));
-    context.on("request", (request) => this.#waiting.set(request, Infinity));
-    context.on("requestfailed", (request) => this.#waiting.delete(request));
+    context.on("request", (request) => {
+      const counts = /^https?:/.test(request.url()) && !/^(eventsource|websocket|media)$/.test(request.resourceType());
+      if (counts && this.rhythm.started(Date.now(), `${request.method()} ${shapeOfUrl(request.url())}`)) this.#waiting.add(request);
+    });
+    const done = (request: Request): void => {
+      if (this.#waiting.delete(request)) this.rhythm.finished(Date.now());
+    };
+    context.on("requestfailed", done);
     context.on("requestfinished", (request) => {
       const capture = this.#capture(request).catch(() => {}).finally(() => {
-        this.#waiting.delete(request);
+        done(request);
         this.#captures.delete(capture);
       });
       this.#captures.add(capture);
@@ -98,7 +113,6 @@ export class Recorder {
     if (!this.#check(described)) return route.abort("blockedbyclient").catch(() => {});
     const sameSite = new URL(request.url()).origin === this.#appOrigin;
     if ((sameSite || /^(xhr|fetch)$/.test(request.resourceType())) && !STATIC.has(request.resourceType())) await this.#limiter.take();
-    if (this.#waiting.has(request)) this.#waiting.set(request, Date.now());
     return route.continue().catch(() => {});
   }
 
@@ -134,16 +148,21 @@ export class Recorder {
     this.sentHeaders.set(host, known);
   }
 
-  /** Waits until the page has been quiet for a moment. Requests that stay open for long, such as streams, don't count. */
-  async settle(quiet = 250, longest = 12_000): Promise<void> {
+  /**
+   * Waits until the page is finished. A development server can need many seconds for the first answer of a route, so
+   * slow requests are waited for. One that never ends is remembered and not waited for again.
+   */
+  async settle(longest = this.patience): Promise<void> {
     const start = Date.now();
-    let quietSince = Date.now();
-    while (Date.now() - start < longest) {
+    const kind = (request: Request): string => shapeOfUrl(request.url());
+    for (;;) {
       await new Promise((resolve) => setTimeout(resolve, 40));
       const now = Date.now();
-      const busy = [...this.#waiting].some(([request, since]) => !/^(eventsource|websocket|media)$/.test(request.resourceType()) && (since === Infinity || now - since < 4000));
-      if (busy) quietSince = now;
-      else if (now - quietSince >= quiet) break;
+      const busy = [...this.#waiting].filter((request) => !this.#endless.has(kind(request)));
+      if (busy.length === 0 && this.rhythm.isQuiet(now)) break;
+      if (now - start < longest) continue;
+      for (const request of busy) this.#endless.add(kind(request));
+      break;
     }
     await Promise.race([Promise.allSettled([...this.#captures]), new Promise((resolve) => setTimeout(resolve, 3000))]);
   }

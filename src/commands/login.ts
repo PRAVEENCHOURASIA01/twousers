@@ -1,22 +1,22 @@
 import type { BrowserContext, Page } from "playwright-core";
 import { loadConfig } from "../config.js";
-import { parseAppAddress, requireControl, SetupError } from "../ownership.js";
-import { send } from "../replay/client.js";
+import { isLocalAddress, parseAppAddress, SetupError } from "../ownership.js";
 import { saveSession, type Session } from "../session.js";
 import { ignoreInGit, saveSessionFile } from "../store.js";
 import { canShowWindows } from "./demo.js";
+import { checkControl } from "./run.js";
 import { say, startBrowser, type Context } from "./shared.js";
 
 /** Opens a real browser. The person signs in by hand, and only the session is saved, never the password. */
 export async function login(context: Context, who: string | undefined): Promise<number> {
   if (who !== "a" && who !== "b") throw new SetupError("Say which user is signing in.", "Run `npx twousers login a` or `npx twousers login b`.");
   const config = await loadConfig(context.project);
-  await requireControl(config.app, config.proof, async (url) => (await send({ method: "GET", url, headers: {}, body: null })).response);
+  await checkControl(config);
   if (!canShowWindows()) throw new SetupError("Signing in by hand needs a screen, and this computer doesn't have one.", "For build servers, add a twousers.auth.mjs file that signs in with test passwords. See https://github.com/PRAVEENCHOURASIA01/twousers#in-ci");
   const { email } = config.users[who];
   const browser = await startBrowser(context, { headless: false });
   try {
-    const browserContext = await browser.newContext({ viewport: null });
+    const browserContext = await browser.newContext({ viewport: null, ignoreHTTPSErrors: isLocalAddress(config.app) });
     const page = await browserContext.newPage();
     await page.goto(parseAppAddress(config.app).href).catch(() => {
       throw new SetupError(`${config.app} didn't open.`, "Start your app first, then try again.");

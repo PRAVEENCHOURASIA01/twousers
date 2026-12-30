@@ -1,7 +1,8 @@
 import { readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { startLeakyNotes, USERS } from "../../practice/leaky-notes/server.mjs";
 import { startLeakyTokens } from "../../practice/leaky-tokens/server.mjs";
 import { captureSession } from "../../src/commands/login.js";
@@ -77,6 +78,30 @@ describe.concurrent("commands", () => {
     });
   });
 
+  it.skipIf(process.platform === "win32")("Ctrl+C during a change test puts the record back before it leaves", async () => {
+    await withFolder(async (folder) => {
+      const app = await startLeakyNotes();
+      try {
+        await cli(folder, ["init", ...answers(app.url)]);
+        // Only the pages that matter, and slow enough to be interrupted halfway through a change.
+        await setLimits(folder, { limits: { requestsPerSecond: 12, pages: 3 }, startPages: ["/account", "/notes/101"] });
+        await writeAuthFile(folder);
+        const child = spawn(process.execPath, [resolve("dist/cli.js"), "run", "--test-writes", "--yes"], { cwd: folder, env: { ...process.env, CI: "1", ...passwords }, stdio: ["ignore", "ignore", "pipe"] });
+        let err = "";
+        child.stderr.on("data", (chunk) => (err += chunk));
+        const changedByB = () => app.data.notes.find(({ title }) => title.startsWith("twousers"));
+        const ended = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
+        await vi.waitUntil(changedByB, { timeout: 60_000, interval: 5 });
+        child.kill("SIGINT");
+        expect(await ended).toBe(130);
+        expect(err).toContain("putting back the record");
+        expect(app.data.notes.map(({ title }) => title)).toEqual(["House sitting", "Gift ideas", "Career", "Gym plan"]);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
   it("an invalid run gives no results and exits with 2", async () => {
     await withFolder(async (folder) => {
       const app = await startLeakyNotes();
@@ -107,14 +132,17 @@ describe.concurrent("commands", () => {
       await expectProblem(["init"], /as options/);
       await expectProblem(["init", ...answers("not an address")], /web address/);
       await expectProblem(["report"], /no report/);
-      await cli(folder, ["init", ...answers("http://localhost:9")]);
+      const app = await startLeakyNotes();
+      await cli(folder, ["init", ...answers(app.url)]);
       await expectProblem(["run"], /hasn't signed in yet[^]*login a/);
       await expectProblem(["login", "c"], /login a/);
       await expectProblem(["login", "a"], /needs a screen/);
       await expectProblem(["run", "--test-writes"], /--yes/);
       await expectProblem(["run", "--max-pages", "zero"], /number above 0/);
       await expectProblem(["verify", "x"], /no earlier run/);
-      await expectProblem(["init", ...answers("http://localhost:9")], /already exists/);
+      await expectProblem(["init", ...answers(app.url)], /already exists/);
+      await app.close();
+      await expectProblem(["run"], /didn't open[^]*Start your app first/);
       // Another host needs the proof, whatever else is given.
       const { err } = await cli(folder, ["init", "--yes", ...answers("https://twousers-does-not-exist.example")]);
       expect(err).toMatch(/twousers\.txt[^]*twousers-[0-9a-f]{48}/);

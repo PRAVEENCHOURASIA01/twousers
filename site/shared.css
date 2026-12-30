@@ -1,0 +1,18 @@
+/* Written by scripts/build-site.mjs from the styles of the report. Don't edit it here. */
+@font-face{font-family:"Schibsted Grotesk";font-weight:400 900;font-display:swap;src:url("/fonts/schibsted-grotesk.woff2") format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:100 800;font-display:swap;src:url("/fonts/jetbrains-mono.woff2") format("woff2")}
+:root{--page:#FAFBFC;--ink:#14171C;--grey:#5B6370;--line:#D9DDE3;--paper:#FFFFFF;--a:#1D56C9;--a-soft:#E3ECFD;--b:#A8480A;--b-soft:#FCEBDD;--text:"Schibsted Grotesk",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace}
+
+mark{color:var(--a);background:var(--a-soft);border-radius:3px;padding:1px 4px 1px 0;font-weight:600;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+mark.b{color:var(--b);background:var(--b-soft)}
+.tag{display:inline-block;font:700 .72em/1.5 var(--text);color:var(--paper);background:var(--a);border-radius:3px 0 0 3px;padding:0 .42em;margin-right:.45em}
+mark.b .tag{background:var(--b)}
+.together{white-space:nowrap}
+.who{display:inline-grid;place-items:center;width:1.5em;height:1.5em;font:700 .84em/1 var(--text);border-radius:4px;color:var(--paper);background:var(--a)}
+.who.b{background:var(--b)}
+.columns{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:6px;background:var(--paper);overflow:hidden}
+.columns figure{margin:0;min-width:0}
+.columns figure+figure{border-left:1px solid var(--line)}
+.columns figcaption{display:flex;align-items:center;gap:.5em;padding:12px 18px 0;font-weight:600}
+.columns pre{margin:0;padding:10px 18px 18px;font:400 .84rem/1.75 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+@media (max-width:719px){.columns{grid-template-columns:1fr}.columns .side-b{order:-1}.columns figure+figure{border-left:0;border-bottom:1px solid var(--line)}}

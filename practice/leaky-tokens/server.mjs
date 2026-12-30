@@ -108,7 +108,8 @@ const page = (apiUrl) => `<!doctype html>
 <script>
 const API = ${JSON.stringify(apiUrl)}, KEY = ${JSON.stringify(PUBLIC_KEY)};
 const db = new Promise((resolve) => { const open = indexedDB.open("practiceAuth", 1); open.onupgradeneeded = () => open.result.createObjectStore("tokens", { keyPath: "key" }); open.onsuccess = () => resolve(open.result); });
-const store = async (mode, run) => { const s = (await db).transaction("tokens", mode).objectStore("tokens"); return new Promise((resolve) => { const r = run(s); r.onsuccess = () => resolve(r.result); }); };
+// Waits for the whole transaction. Leaving the page after "success" but before "complete" can lose the session.
+const store = async (mode, run) => { const transaction = (await db).transaction("tokens", mode); return new Promise((resolve) => { const request = run(transaction.objectStore("tokens")); transaction.oncomplete = () => resolve(request.result); }); };
 const load = async () => (await store("readonly", (s) => s.get("session")))?.value;
 const save = (value) => store("readwrite", (s) => s.put({ key: "session", value }));
 const post = (path, body) => fetch(API + path, { method: "POST", headers: { "content-type": "application/json", "x-api-key": KEY }, body: JSON.stringify(body) });

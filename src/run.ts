@@ -4,6 +4,7 @@ import type { Exchange, Person } from "./types.js";
 import type { Session } from "./session.js";
 import { explore, type Exploration } from "./explore/explorer.js";
 import { isThirdParty } from "./hosts.js";
+import { uninterrupted } from "./interrupt.js";
 import { findIds, idFromToken } from "./judge/identity.js";
 import { hasText } from "./judge/proof.js";
 import { read } from "./judge/read.js";
@@ -98,7 +99,7 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
   try {
     if (failed) throw failed.reason;
     const [a, b, n] = done as [Exploration, Exploration, Exploration];
-    if (a.pages.length === 0) throw new SetupError(`${app.origin} didn't open.`, "Start your app first, then run `npx twousers run` again.");
+    if (a.pages.length === 0) throw notRunning(app.origin);
     return await test({ a, b, n });
   } finally {
     await Promise.allSettled(done.map(({ page }) => page.context().close()));
@@ -113,7 +114,7 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
         onProgress?.({ stage: "checking-people" });
       },
     });
-    const { asA, asB, visitor, who, persons, secrets, mayTest, unapprovedHosts, takeOver } = connected;
+    const { asA, asB, visitor, who, persons, secrets, mayTest, unapprovedHosts } = connected;
 
     // 2. Repeat A's reads as B.
     const reached = (list: Exchange[]): Set<string> => new Set(list.filter(({ response }) => isSuccess(response)).map(({ request }) => requestKey(request)));
@@ -122,13 +123,7 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
       reachedByB: reached(b.recorder.exchanges),
       reachedByVisitor: reached(n.recorder.exchanges),
       seenByOthers: valuesSeen([...b.recorder.exchanges, ...n.recorder.exchanges]),
-      refresh: async () => {
-        await Promise.all([[a, "a"] as const, [b, "b"] as const].map(async ([exploration, name]) => {
-          await exploration.page.goto(exploration.pages[0] ?? app.href, { waitUntil: "domcontentloaded" }).catch(() => {});
-          await exploration.recorder.settle();
-          await takeOver(name);
-        }));
-      },
+      refresh: connected.refresh,
       onProgress: (count, total) => onProgress?.({ stage: "testing", done: count, total }),
     };
     const candidates = chooseReads(asA, a.recorder.exchanges, mayTest);
@@ -140,7 +135,7 @@ export async function run(options: RunOptions): Promise<RunOutcome> {
     if (testWrites) {
       for (const test of changes.tests) {
         onProgress?.({ stage: "testing-changes", done: writes.length, total: changes.tests.length });
-        writes.push(await testWrite(test, { a: asA, b: asB, recordedByA: a.recorder.exchanges }));
+        writes.push(await uninterrupted(() => testWrite(test, { a: asA, b: asB, recordedByA: a.recorder.exchanges })));
       }
     }
     await connected.confirm();
@@ -181,8 +176,8 @@ export interface Connected {
   secrets: Record<"a" | "b" | "n", Set<string>>;
   mayTest: (host: string) => boolean;
   unapprovedHosts: string[];
-  /** Copies the newest cookies and tokens from a person's open browser. */
-  takeOver: (who: "a" | "b" | "n") => Promise<void>;
+  /** Lets A's and B's open browsers renew their sessions, and takes over the new cookies and tokens. */
+  refresh: () => Promise<void>;
   /** Throws when A and B can no longer be proven. Must run after the last test. */
   confirm: () => Promise<void>;
 }
@@ -223,8 +218,28 @@ export async function connect(options: { config: Config; sessions: RunOptions["s
     recordedByA: usable(a.recorder.exchanges), recordedByB: usable(b.recorder.exchanges),
     whoami: config.whoami ? new URL(config.whoami, app.origin).href : undefined,
   });
+  const refresh = async (): Promise<void> => {
+    await Promise.all([[a, "a", asA] as const, [b, "b", asB] as const].map(async ([{ page, pages, recorder }, name, identity]) => {
+      const ended = identity.tokenEnds();
+      recorder.rhythm.begin(Date.now(), "click");
+      await page.goto(pages[0] ?? app.href, { waitUntil: "domcontentloaded" }).catch(() => {});
+      // As soon as the page has used a new token there is nothing to wait for. Short-lived tokens leave no time to waste.
+      let settled = false;
+      const renewed = async (): Promise<void> => {
+        while (!settled && !(identity.tokenEnds() !== Infinity && identity.tokenEnds() > Math.max(ended, Date.now()))) await new Promise((resolve) => setTimeout(resolve, 25));
+      };
+      await Promise.race([recorder.settle().finally(() => (settled = true)), renewed()]);
+      await takeOver(name);
+    }));
+  };
   try {
-    await who.establish();
+    // One person may have finished exploring long before the other, so a short-lived token can be over by now.
+    if (Math.min(asA.tokenEnds(), asB.tokenEnds()) < Date.now() + 5000) await refresh();
+    await who.establish().catch(async (error: unknown) => {
+      if (!(error instanceof InvalidRun)) throw error;
+      await refresh();
+      await who.establish();
+    });
   } catch (error) {
     if (error instanceof InvalidRun && unapprovedHosts.length > 0) {
       throw new InvalidRun(error.message, `Your app gets its data from ${unapprovedHosts.join(", ")}. If that is your own API, add it to "apiHosts" in twousers.config.json and run again.`);
@@ -233,10 +248,14 @@ export async function connect(options: { config: Config; sessions: RunOptions["s
   }
   const confirm = async (): Promise<void> => {
     if (await who.stillTrue()) return;
+    await refresh();
+    if (await who.stillTrue()) return;
     throw new InvalidRun("At the end of the run, user A or user B was no longer signed in.", "Run `npx twousers login a` and `npx twousers login b`, then run again.");
   };
-  return { asA, asB, visitor, who, persons, secrets, mayTest, unapprovedHosts, takeOver, confirm };
+  return { asA, asB, visitor, who, persons, secrets, mayTest, unapprovedHosts, refresh, confirm };
 }
+
+export const notRunning = (address: string): SetupError => new SetupError(`${address} didn't open.`, "Start your app first, then try again.");
 
 /** Changing data is only allowed on this machine, or where the owner says the data may be thrown away. */
 export function requireDisposable(config: Config): void {

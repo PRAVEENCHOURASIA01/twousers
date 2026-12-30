@@ -1,6 +1,7 @@
 import type { Browser } from "playwright-core";
 import { loadConfig, type Config } from "../config.js";
 import { explore, type Exploration } from "../explore/explorer.js";
+import { uninterrupted } from "../interrupt.js";
 import { seriousness } from "../judge/group.js";
 import type { Verdict } from "../judge/judge.js";
 import type { WriteVerdict } from "../judge/writes.js";
@@ -83,11 +84,12 @@ async function testAgain(context: Context, config: Config, browser: Browser, las
     for (const saved of tests) {
       const request = withSignIn(saved, connected);
       if (saved.change) {
-        verdicts.push((await testWrite({ key: saved.key, shape: saved.shape, page: saved.page, request }, { a: asA, b: asB, recordedByA: a.recorder.exchanges })).outcome);
+        const test = { key: saved.key, shape: saved.shape, page: saved.page, request };
+        verdicts.push((await uninterrupted(() => testWrite(test, { a: asA, b: asB, recordedByA: a.recorder.exchanges }))).outcome);
         continue;
       }
       const reads: ReadContext = {
-        a: asA, b: asB, visitor: connected.visitor, who: connected.who, parallel: 1, refresh: async () => {}, seenByOthers,
+        a: asA, b: asB, visitor: connected.visitor, who: connected.who, parallel: 1, refresh: connected.refresh, seenByOthers,
         reachedByB: new Set(saved.reachedByB ? [saved.key] : []), reachedByVisitor: new Set(saved.reachedByVisitor ? [saved.key] : []),
       };
       verdicts.push((await testOne({ key: saved.key, shape: saved.shape, page: saved.page, request }, reads)).outcome);

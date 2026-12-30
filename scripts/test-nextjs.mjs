@@ -1,4 +1,5 @@
 // Builds examples/nextjs, starts it, runs the TwoUsers command line against it and checks every result.
+// With --dev it uses the development server instead, which is what most people will test against.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -21,8 +22,11 @@ const must = (ok, message, details = "") => {
 };
 
 if (!existsSync(next)) spawnSync("npm", ["ci", "--no-audit", "--no-fund"], { cwd: example, stdio: "inherit", shell: process.platform === "win32" });
-const built = spawnSync(process.execPath, [next, "build"], { cwd: example, env, encoding: "utf8" });
-if (built.status !== 0) throw new Error(`The example didn't build.\n${built.stdout}\n${built.stderr}`);
+const dev = process.argv.includes("--dev");
+if (!dev) {
+  const built = spawnSync(process.execPath, [next, "build"], { cwd: example, env, encoding: "utf8" });
+  if (built.status !== 0) throw new Error(`The example didn't build.\n${built.stdout}\n${built.stderr}`);
+}
 
 const port = await new Promise((resolve) => {
   const server = createServer().listen(0, () => {
@@ -30,7 +34,7 @@ const port = await new Promise((resolve) => {
     server.close(() => resolve(free));
   });
 });
-const app = spawn(process.execPath, [next, "start", "-p", String(port)], { cwd: example, env, stdio: "ignore" });
+const app = spawn(process.execPath, [next, dev ? "dev" : "start", "-p", String(port)], { cwd: example, env, stdio: "ignore" });
 const folder = await mkdtemp(join(tmpdir(), "twousers-nextjs-"));
 const twousers = (...args) => spawnSync(process.execPath, [join(root, "dist/cli.js"), ...args], { cwd: folder, env, encoding: "utf8" });
 try {

@@ -114,8 +114,9 @@ export class WhoIsWho {
         `Run \`npx twousers login ${self.who}\` to sign in again, then \`npx twousers run\`.`,
       );
     }
+    const paths = [...new Set(recorded.map(({ page }) => page))].filter((page) => page !== undefined).length;
     return new InvalidRun(
-      `I never saw the email or user id of ${name} (${email}) in an answer that needs a sign-in, so I can't tell who is who.`,
+      `I opened ${paths} ${paths === 1 ? "page" : "pages"} and read ${recorded.length} ${recorded.length === 1 ? "answer" : "answers"} as ${name}, but never saw ${email} or their user id in one that needs a sign-in. So I can't tell who is who.`,
       `Check that the email in twousers.config.json is right and run \`npx twousers login ${self.who}\` again. If your app never shows it, add a "whoami" address that returns the signed-in person, such as "/api/me".`,
     );
   }

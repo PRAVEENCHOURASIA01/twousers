@@ -1,3 +1,7 @@
 node_modules/
 .next/
 .twousers/
+
+# written by the development server
+AGENTS.md
+cache/

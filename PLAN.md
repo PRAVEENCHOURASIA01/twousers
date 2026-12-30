@@ -10,7 +10,7 @@ Tick a box only after its check passes.
 - [x] **5. Writes, bearer tokens, IndexedDB and parallel testing.**
 - [x] **6. Commands and report.**
 - [x] **7. AI fix** and its measurement.
-- [ ] **8. Demo site.**
+- [x] **8. Demo site.**
 - [ ] **9. Quality:** every test in section 11 of the brief.
 - [ ] **10. Docs:** README, HOW_IT_WORKS, LEARN, SECURITY, LICENSE.
 - [ ] **11. Publish:** GitHub, Vercel, npm, release workflow, checked from the outside.

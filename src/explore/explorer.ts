@@ -1,7 +1,8 @@
 import type { Browser, BrowserContextOptions, Page } from "playwright-core";
 import type { HttpRequest, Who } from "../types.js";
-import type { Session } from "../session.js";
+import { openSignedIn, type Session } from "../session.js";
 import type { Limiter } from "../limiter.js";
+import { isLocalAddress } from "../ownership.js";
 import { looksLikeId, shapeOfUrl } from "../shape.js";
 import { createSkipList } from "./skip.js";
 import { lookAtPage, preparePage, type PageControl, type PageLook } from "./page-scripts.js";
@@ -24,6 +25,8 @@ export interface ExploreOptions {
   /** Opens only the start pages, without following links or clicking. Used by `verify`. */
   onlyStartPages?: boolean;
   session: Session | null;
+  /** The longest time to wait for one page, in milliseconds. */
+  patience?: number;
   onPage?: (pages: number, address: string) => void;
   contextOptions?: BrowserContextOptions;
 }
@@ -55,13 +58,14 @@ export async function explore(browser: Browser, options: ExploreOptions): Promis
   const { who, app, deadline, limiter, session, maxPages } = options;
   const skipList = createSkipList(options.skipWords);
   const recorder = new Recorder(app.origin, { skipList, readOnlyPosts: options.readOnlyPosts }, limiter);
-  const context = await browser.newContext({
+  if (options.patience) recorder.patience = options.patience;
+  const contextOptions: BrowserContextOptions = {
     ...options.contextOptions,
     acceptDownloads: false,
     serviceWorkers: "block",
-    ignoreHTTPSErrors: /^(localhost|127\.0\.0\.1|\[::1\]|.*\.(localhost|test))$/.test(app.hostname),
-    ...(session ? { storageState: session.storageState } : {}),
-  });
+    ignoreHTTPSErrors: isLocalAddress(app.origin), // certificates made for local development
+  };
+  const context = session ? await openSignedIn(browser, contextOptions, session) : await browser.newContext(contextOptions);
   await context.addInitScript(preparePage, session?.sessionStorage ?? {});
   await recorder.attach(context);
   const page = await context.newPage();
@@ -127,6 +131,7 @@ export async function explore(browser: Browser, options: ExploreOptions): Promis
 
   const open = async (address: string): Promise<"page" | "file" | "failed"> => {
     recorder.page = address;
+    recorder.rhythm.begin(Date.now(), "page");
     const downloads = result.downloads.length;
     const opened = await page.goto(address, { waitUntil: "domcontentloaded", timeout: 20_000 }).then(() => true, () => false);
     await recorder.settle();
@@ -145,6 +150,13 @@ export async function explore(browser: Browser, options: ExploreOptions): Promis
     const done = new Map<string, number>();
     const signatures = new Set<string>();
     let current = await look();
+    if (current.links.length === 0 && current.controls.length === 0 && result.pages.length <= 3) {
+      // An empty first page may still be starting. Give it one more chance before calling it a dead end.
+      recorder.rhythm.begin(Date.now(), "click");
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await recorder.settle();
+      current = await look();
+    }
     signatures.add(current.signature);
     for (let clicks = 0; clicks < CLICKS_PER_PAGE; clicks++) {
       if (timeIsUp()) return;
@@ -158,6 +170,7 @@ export async function explore(browser: Browser, options: ExploreOptions): Promis
       done.set(key, (done.get(key) ?? 0) + 1);
 
       const before = { exchanges: recorder.exchanges.length, stopped: recorder.stopped.length };
+      recorder.rhythm.begin(Date.now(), "click");
       if (!(await click(page, next))) continue;
       await recorder.settle();
 
@@ -192,7 +205,8 @@ export async function explore(browser: Browser, options: ExploreOptions): Promis
     result.pages.push(address);
     options.onPage?.(result.pages.length, address);
     if (opened === "file") continue; // the browser still shows the page before it
-    if (options.onlyStartPages) continue;
+    // Some apps send people to another site to sign in. That site isn't part of the test, so nothing is clicked there.
+    if (options.onlyStartPages || new URL(page.url()).origin !== app.origin) continue;
     enqueue(page.url()); // a redirect may have led somewhere new
     await clickThrough(address);
   }

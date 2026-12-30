@@ -116,8 +116,8 @@ export async function testReads(tests: ReadTest[], context: ReadContext): Promis
     }
     // A session ended somewhere in this group, so every "protected" in it is worthless. Sign in again from the
     // open browsers and repeat the group in smaller parts, in case tokens run out faster than a group takes.
-    await context.refresh();
-    const again = await who.stillTrue();
+    const signInAgain = async (): Promise<boolean> => (await context.refresh(), who.stillTrue());
+    const again = (await signInAgain()) || (await signInAgain());
     if (!again || ++failures > 5) {
       throw new InvalidRun(
         `User A or user B stopped being signed in while testing${again ? "" : ", and their browser couldn't sign in again by itself"}.`,

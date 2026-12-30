@@ -26,12 +26,13 @@ export async function launchBrowser(options: LaunchOptions, offerDownload?: () =
   let lastError = "";
   for (const choice of choices()) {
     try {
-      return await chromium.launch({ ...options, ...choice.options, args });
+      // Ctrl+C is handled in interrupt.ts. By default Playwright would end the program at once.
+      return await chromium.launch({ ...options, ...choice.options, args, handleSIGINT: false, handleSIGTERM: false });
     } catch (error) {
       lastError = String((error as Error).message).split("\n")[0]!;
     }
   }
-  if (offerDownload && (await offerDownload())) return chromium.launch({ ...options, args });
+  if (offerDownload && (await offerDownload())) return chromium.launch({ ...options, args, handleSIGINT: false, handleSIGTERM: false });
   throw new SetupError(
     `I couldn't start a browser. ${/not found|doesn't exist/i.test(lastError) ? "Chrome, Edge and Chromium don't seem to be installed." : lastError}`,
     "Install Google Chrome, or run: npx playwright-core install chromium",

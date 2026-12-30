@@ -1,6 +1,8 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { describe, expect, it } from "vitest";
-import type { Finding, Report } from "../../src/report/build.js";
+import type { Proof } from "../../src/judge/proof.js";
+import { buildReport, type Finding, type Report } from "../../src/report/build.js";
+import type { RunOutcome } from "../../src/run.js";
 import { renderReport } from "../../src/report/html.js";
 import { marksOf, snippet, SNIPPET_LENGTH } from "../../src/report/snippet.js";
 import { paint, printReport, type Screen } from "../../src/report/terminal.js";
@@ -9,10 +11,10 @@ import type { Result } from "../../src/findings.js";
 import { Redactor } from "../../src/redact.js";
 import { shapeOfAnswer } from "../../src/fix/answer-shape.js";
 import { read } from "../../src/judge/read.js";
-import { A, B, file, html, json, req } from "../helpers/fixtures.js";
+import { A, B, exchange, file, html, json, req } from "../helpers/fixtures.js";
 
 const finding = (overrides: Partial<Finding> = {}): Finding => ({
-  id: "notes", kind: "read", noSignIn: false, title: "Anyone signed in can read other people's notes", route: "GET /api/notes/:id", examples: ["/api/notes/101"], why: "Why `x`.", fix: "Fix.", terms: "IDOR",
+  id: "notes", kind: "read", noSignIn: false, title: "Anyone signed in can read other people's notes", route: "GET /api/notes/:id", examples: ["/api/notes/101"], why: "Why `x`.", fix: "Fix.", terms: "IDOR", doubt: null,
   a: { heading: "What A sees", segments: [{ text: "note: " }, { text: A.secret!, owner: "a" }] },
   b: { heading: "What B got", segments: [{ text: "note: " }, { text: A.secret!, owner: "a" }] },
   ...overrides,
@@ -71,8 +73,41 @@ describe("the HTML report", () => {
     expect(page).toContain("What I didn&#8217;t test");
     expect(page).toContain("It doesn&#8217;t mean there are none");
   });
+  it("uses real apostrophes in sentences, but never changes data", () => {
+    const page = renderReport(report({ warnings: [`It was "Don't panic".`], findings: [finding({ b: { heading: "What B got", segments: [{ text: "don't `touch`" }] } })] }));
+    expect(page).toContain("other people\u2019s notes");
+    expect(page).toContain("Don&#39;t panic");
+    expect(page).toContain("don&#39;t &#96;touch&#96;");
+  });
   it("marks A's data with a letter as well as a colour", () => {
     expect(renderReport(report())).toMatch(/<mark class="a"><span class="together"><span class="tag">A/);
+  });
+});
+
+describe("doubts about a finding", () => {
+  const shape = "GET /posts/:id";
+  const post = (author: number, text = "Ferns need water") => json({ id: 1, authorId: author, text });
+  /** Just enough of a run to build a report: one leak, and what B and the visitor saw while exploring. */
+  const doubt = (seen: { b?: ReturnType<typeof post>[]; n?: ReturnType<typeof post>[] }, proof: Proof[] = [{ kind: "id", value: "1", field: "authorId" }]) => {
+    const exploration = (answers: ReturnType<typeof post>[] = []) => ({ recorder: { exchanges: answers.map((answer, i) => exchange(req(`/posts/${50 + i}`), answer)), stopped: [], sockets: new Set() }, pages: [], limits: [], forms: [], uploads: 0, skipped: [], views: 0 });
+    const outcome = {
+      app: "http://127.0.0.1:4000", people: { a: A, b: B }, explorations: { a: exploration(), b: exploration(seen.b), n: exploration(seen.n) }, writes: [], leftOut: 0, changesLeftAlone: [], testedWrites: false, sawSecret: { a: true, b: true },
+      unapprovedHosts: [], thirdParties: [], secrets: new Set(), started: new Date(0), seconds: 1,
+      reads: [{ key: "k", shape, request: req("/posts/7"), page: "/", asA: post(1), asB: post(1), outcome: { kind: "leak", proof, noSignIn: false, sharedCache: false } }],
+    } as unknown as RunOutcome;
+    return buildReport(outcome).findings[0]!.doubt;
+  };
+  it("mentions that visitors, or B, open such pages in normal use", () => {
+    expect(doubt({ n: [post(3)] })).toContain("signed-out visitor");
+    expect(doubt({ b: [post(3)] })).toContain("User B also opens other people's records");
+  });
+  it("stays silent when B only ever saw B's own records, or when A's secret text is the proof", () => {
+    expect(doubt({ b: [post(2)] })).toBeNull();
+    expect(doubt({})).toBeNull();
+    expect(doubt({ n: [post(3)] }, [{ kind: "secret", value: A.secret! }])).toBeNull();
+  });
+  it("is shown in the report", () => {
+    expect(renderReport(report({ findings: [finding({ doubt: "Maybe public." })] }))).toContain("Before you change anything:</strong> Maybe public.");
   });
 });
 

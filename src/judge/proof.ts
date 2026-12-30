@@ -37,6 +37,9 @@ export function findProof(person: Person, request: HttpRequest, reading: Reading
   return proof;
 }
 
+/** The ids found in fields that say who a record belongs to. */
+export const ownersIn = (reading: Reading): string[] => reading.fields.filter((field) => isOwnerField(field) && /\d/.test(field.value)).map(({ value }) => value);
+
 function isOwnerField({ name, parent }: Field): boolean {
   const simple = (text: string) => text.toLowerCase().replace(/[_-]/g, "");
   return OWNER_FIELDS.has(simple(name)) || (simple(name) === "id" && PEOPLE.has(simple(parent)));

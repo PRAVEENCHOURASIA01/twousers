@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decide } from "../../src/explore/guard.js";
+import { decide, isDevelopmentSocket } from "../../src/explore/guard.js";
 import { createSkipList } from "../../src/explore/skip.js";
 import { req } from "../helpers/fixtures.js";
 
@@ -80,6 +80,22 @@ describe("everything else is stopped", () => {
   it("says why", () => {
     expect(decide(req("/logout"), options)).toEqual({ allow: false, reason: 'its address says "logout"' });
     expect(decide(req("/x", { method: "DELETE" }), options)).toEqual({ allow: false, reason: "DELETE requests can change data" });
+  });
+});
+
+describe("the one WebSocket that may pass", () => {
+  const app = "http://localhost:3000";
+  it.each(["ws://localhost:3000/_next/hmr?id=1", "ws://localhost:3000/_next/webpack-hmr", "ws://localhost:3000/shop/_next/hmr"])("%s, the reload channel of a Next.js development server", (address) => {
+    expect(isDevelopmentSocket(address, app)).toBe(true);
+  });
+  it.each([
+    ["ws://localhost:3000/socket", app],
+    ["ws://localhost:3000/_next/hmr/chat", app],
+    ["ws://localhost:3000/chat?x=/_next/hmr", app],
+    ["ws://localhost:4000/_next/hmr", app],
+    ["wss://staging.example.com/_next/hmr", "https://staging.example.com"],
+  ])("but not %s on %s", (address, origin) => {
+    expect(isDevelopmentSocket(address, origin)).toBe(false);
   });
 });
 

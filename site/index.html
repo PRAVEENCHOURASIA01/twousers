@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TwoUsers: can user B see user A's data?</title>
+<meta name="description" content="TwoUsers signs in to a web app you own as two test users, repeats A's requests as B, and shows every place where A's data came back to B, with proof.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FAFBFC">
+<meta property="og:title" content="Can user B see user A's data?">
+<meta property="og:description" content="Try it on a practice app with one command: npx twousers demo">
+<meta property="og:type" content="website">
+<meta property="og:image" content="/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/shared.css">
+<link rel="stylesheet" href="/site.css">
+<script src="/copy.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar">
+<strong>TwoUsers</strong>
+<nav aria-label="Project"><a href="https://github.com/PRAVEENCHOURASIA01/twousers">GitHub</a> <a href="https://www.npmjs.com/package/twousers">npm</a></nav>
+</header>
+
+<main id="main">
+<section class="hero">
+<h1>Can <span class="name b">user B</span> see <span class="name a">user A&#8217;s</span> data?</h1>
+<div class="start">
+<p class="lead">TwoUsers answers that for a web app you own. It signs in as two test users, repeats A&#8217;s requests as B, and shows every place where A&#8217;s data came back to B.</p>
+<div>
+<p class="command"><code id="command">npx twousers demo</code><button type="button" data-copy="command">Copy</button></p>
+<p class="hint">About a minute, no setup. You only need Node.js. It tests a small practice app on your own computer.</p>
+</div>
+</div>
+
+<!-- finding:start -->
+<div class="example">
+<p><strong>Anyone signed in can read other people’s notes</strong> &nbsp;<code>GET /api/notes/:id</code></p>
+<div class="columns">
+<figure class="side-a"><figcaption><span class="who a">A</span> What A sees</figcaption><pre>{
+  &#34;id&#34;: 101,
+  <mark class="a"><span class="together"><span class="tag">A<span class="unseen">&#8217;s data: </span></span>&#34;userId&#34;:</span> 1</mark>,
+  &#34;text&#34;: &#34;If you get locked out, <mark class="a"><span class="together"><span class="tag">A<span class="unseen">&#8217;s data: </span></span>the</span> spare key is under the blue pot</mark>. Water the ferns on Sunday.&#34;
+}</pre></figure>
+<figure class="side-b"><figcaption><span class="who b">B</span> What B got</figcaption><pre>{
+  &#34;id&#34;: 101,
+  <mark class="a"><span class="together"><span class="tag">A<span class="unseen">&#8217;s data: </span></span>&#34;userId&#34;:</span> 1</mark>,
+  &#34;text&#34;: &#34;If you get locked out, <mark class="a"><span class="together"><span class="tag">A<span class="unseen">&#8217;s data: </span></span>the</span> spare key is under the blue pot</mark>. Water the ferns on Sunday.&#34;
+}</pre></figure>
+</div>
+<p class="key">A real finding from the practice app. Blue is always A&#8217;s data, so blue in B&#8217;s column is the leak.</p>
+</div>
+<!-- finding:end -->
+</section>
+
+<section aria-labelledby="how">
+<h2 id="how">How it works</h2>
+<ol class="steps">
+<li>
+<div><h3>It explores your app as three people</h3>
+<p>User A, user B and a signed-out visitor each get their own browser. They follow links and open tabs and menus by themselves. Anything that could change your data is stopped before it leaves the browser.</p></div>
+<ul class="trace" aria-label="Example">
+<li><span class="who a">A</span> <code>GET /api/notes/101</code></li>
+<li><span class="who b">B</span> <code>GET /api/notes/201</code></li>
+<li class="stopped"><span class="who a">A</span> <code>PATCH /api/notes/101/title</code> <span>stopped, it would change data</span></li>
+</ul>
+</li>
+<li>
+<div><h3>It repeats A&#8217;s requests as B</h3>
+<p>Same address, same ids, but with B&#8217;s own session. Before that, it proves that A and B are two different people who are really signed in. If it can&#8217;t, it reports no results at all.</p></div>
+<ul class="trace" aria-label="Example">
+<li><span class="who a">A</span> <code>GET /api/notes/101</code> <span>while exploring</span></li>
+<li><span class="who b">B</span> <code>GET /api/notes/101</code> <span>the same request, with B&#8217;s session</span></li>
+</ul>
+</li>
+<li>
+<div><h3>It looks for A&#8217;s data in B&#8217;s answers</h3>
+<p>A private note, an email or a user id that belongs to A. A &#8220;200 OK&#8221; alone proves nothing. On the practice app, B got a 200 for 38 of 41 requests, and only 12 of those were real leaks. TwoUsers reported those 12 and no others as leaks.</p></div>
+<ul class="trace answers" aria-label="Three answers user B got, all with status 200">
+<li><code>/api/tasks/401</code> <span class="answer">{"error":"not found"}</span> <span>not a leak</span></li>
+<li><code>/api/profile</code> <span class="answer">{"email":"<mark class="b"><span class="together"><span class="tag">B<span class="unseen">&#8217;s data: </span></span>bilal@test.local</span></mark>"}</span> <span>not a leak</span></li>
+<li><code>/api/notes/101</code> <span class="answer">{"text":"&#8230; <mark class="a"><span class="together"><span class="tag">A<span class="unseen">&#8217;s data: </span></span>the</span> spare key is under the blue pot</mark>"}</span> <strong>leak</strong></li>
+</ul>
+</li>
+</ol>
+</section>
+
+<section aria-labelledby="sample">
+<h2 id="sample">A full report</h2>
+<p class="wide">This is the real file that <code>npx twousers demo</code> writes. The practice app is insecure on purpose, and all people and data in it are made up. It found:</p>
+<!-- list:start -->
+<ol class="found">
+<li><a href="/sample-report#invoices">Anyone can read other people’s invoices, even without signing in</a></li>
+<li><a href="/sample-report#change-notes-title">Anyone signed in can change the title of other people’s notes</a></li>
+<li><a href="/sample-report#me">One person’s account details are shown to the next person</a></li>
+<li><a href="/sample-report#notes">Anyone signed in can read other people’s notes</a></li>
+<li><a href="/sample-report#orders">Anyone signed in can read other people’s orders</a></li>
+<li><a href="/sample-report#files">Anyone signed in can download other people’s files</a></li>
+<li><a href="/sample-report#notes-print">Anyone signed in can open the print page of other people’s notes</a></li>
+<li><a href="/sample-report#history">Anyone signed in can read other people’s history</a></li>
+</ol>
+<!-- list:end -->
+<p><a class="open" href="/sample-report">Open the whole sample report</a></p>
+</section>
+
+<section aria-labelledby="limits">
+<h2 id="limits">What it can&#8217;t do</h2>
+<dl class="limits">
+<div><dt>Promise that there are no leaks</dt><dd>It says what it tested, what it found and what it didn&#8217;t test. Finding nothing doesn&#8217;t mean there is nothing.</dd></div>
+<div><dt>Reach every corner</dt><dd>It only tests what it finds by exploring. It doesn&#8217;t submit forms, upload files or read live connections. You can give it more pages to start from.</dd></div>
+<div><dt>Test every role</dt><dd>It uses two people and a signed-out visitor. Admins, teams and paid plans aren&#8217;t covered.</dd></div>
+<div><dt>Test someone else&#8217;s app</dt><dd>It runs on your own computer. Any other address must first serve a proof that you control it.</dd></div>
+<div><dt>Speak for real Supabase yet</dt><dd>It understands Supabase requests and Row Level Security, but so far this was tested with a stand-in server only.</dd></div>
+</dl>
+</section>
+
+<section class="own" aria-labelledby="own">
+<h2 id="own">On your own app</h2>
+<p class="wide">Create two test accounts, save a short secret text as user A, then:</p>
+<pre id="setup" tabindex="0" aria-label="Commands"><code>npx twousers init
+npx twousers login a
+npx twousers login b
+npx twousers run</code></pre>
+<p class="wide">Everything stays on your computer. There is no account and no tracking. The code is open source under the MIT license: <a href="https://github.com/PRAVEENCHOURASIA01/twousers">read it on GitHub</a>, see <a href="https://github.com/PRAVEENCHOURASIA01/twousers/blob/main/docs/HOW_IT_WORKS.md">how every check works</a>, or get it <a href="https://www.npmjs.com/package/twousers">from npm</a>.</p>
+</section>
+</main>
+
+<footer><p>Made by Praveen Chourasia. This site has no analytics and sets no cookies.</p></footer>
+</body>
+</html>

@@ -83,6 +83,7 @@ export function printReport(report: Report, screen: Screen, reportPath: string):
   line();
   line(`  ${grey("I can't test everything. The report lists what I didn't.")}`);
   line(`  Report: ${reportPath}`);
+  if (!report.practice) line(`  ${grey("Open it with: npx twousers report")}`);
   line();
 }
 

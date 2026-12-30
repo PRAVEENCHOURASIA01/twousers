@@ -1,5 +1,6 @@
 import type { HttpRequest } from "../types.js";
 import { graphqlOperations } from "../graphql.js";
+import { isLocalAddress } from "../ownership.js";
 import type { SkipList } from "./skip.js";
 
 export type Decision = { allow: true } | { allow: false; reason: string };
@@ -41,6 +42,16 @@ export function decide(request: HttpRequest, { skipList, readOnlyPosts }: GuardO
   if (isSessionRefresh(request, url)) return ALLOW;
   if (readOnlyPosts.some((entry) => (entry.startsWith("/") ? url.pathname === entry : url.href.split("?")[0] === entry))) return ALLOW;
   return stop("POST requests can change data");
+}
+
+/**
+ * WebSockets are blocked, because nobody can tell what a message changes. There is one exception: since version 16, a
+ * Next.js page on a development server doesn't start before its reload channel is connected. That channel only carries
+ * file names and logs to the development server itself, so it may pass, but only on this computer.
+ */
+export function isDevelopmentSocket(address: string, app: string): boolean {
+  const url = new URL(address);
+  return url.host === new URL(app).host && isLocalAddress(app) && /\/_next\/(hmr|webpack-hmr)$/.test(url.pathname);
 }
 
 function methodOverride(request: HttpRequest, url: URL): string | null {

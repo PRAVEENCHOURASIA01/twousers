@@ -11,7 +11,7 @@
     "practice"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -22,7 +22,9 @@
     "test:package": "node scripts/test-package.mjs",
     "eval:fixes": "node scripts/eval-fixes.mjs",
     "eval:naive": "node scripts/eval-naive.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "site": "npm run build && node scripts/build-site.mjs",
+    "test:nextjs": "node scripts/test-nextjs.mjs"
   },
   "keywords": [
     "security",
