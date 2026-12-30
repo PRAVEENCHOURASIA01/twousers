@@ -77,6 +77,30 @@ describe.concurrent("the site", () => {
     });
   });
 
+  it("the film loads only when someone plays it, with captions that match the written words", async () => {
+    await open("/", 1440, async (page, problems) => {
+      const video = page.locator(".film video");
+      await video.scrollIntoViewIfNeeded();
+      const asked: string[] = await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => entry.name));
+      expect(asked.filter((address) => /film\.(mp4|vtt)$/.test(address))).toEqual([]); // the page itself stays light
+      expect(await video.evaluate((film: HTMLVideoElement) => [film.controls, film.autoplay])).toEqual([true, false]);
+
+      const file = await page.request.get(`${site.url}/film.mp4`);
+      const body = await file.body();
+      expect(file.headers()["content-type"]).toBe("video/mp4");
+      expect(body.length).toBeLessThan(8e6);
+      expect(body.indexOf("moov")).toBeLessThan(body.indexOf("mdat")); // starts before the whole file has arrived
+
+      const cues = (await (await page.request.get(`${site.url}/film.vtt`)).text()).trim().split("\n\n").slice(1).map((cue) => cue.split("\n"));
+      const times = cues.flatMap(([time]) => time!.split(" --> ").map((at) => Number(at.slice(0, 2)) * 60 + Number(at.slice(3))));
+      expect(times).toEqual([...times].sort((a, b) => a - b));
+      expect(times.at(-1)).toBeLessThan(59);
+      const written = await page.locator(".film details p").allTextContents();
+      expect(cues.map(([, ...lines]) => lines.join(" ")).join(" ")).toBe(written.join(" "));
+      expect(problems).toEqual([]);
+    });
+  });
+
   it("the copy button copies the command", async () => {
     await open("/", 1440, async (page) => {
       await page.getByRole("button", { name: "Copy" }).click();

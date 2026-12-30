@@ -53,6 +53,13 @@ h1{margin:0;font-weight:800;font-size:clamp(2.7rem,6.3vw,5.4rem);line-height:1.1
 .key{margin-top:12px;max-width:62em;color:var(--grey)}
 .example:has(#leaky:checked) .when-fixed,.example:has(#fixed:checked) .when-leaky{display:none}
 
+.film video{display:block;width:100%;height:auto;margin-top:26px;border-radius:8px;background:var(--ink)}
+.film details{margin-top:14px;max-width:44em}
+.film summary{cursor:pointer;font-weight:600;width:fit-content}
+.film details p{margin-top:12px}
+
+.film h2{scroll-margin-top:32px}
+
 /* Every request of the run as one square. Blue means A's data here as well. */
 .chart{margin:26px 0 0;padding:0;list-style:none}
 .chart>li{display:grid;grid-template-columns:19em 1fr;gap:10px 48px;align-items:start;padding:20px 0;border-top:1px solid var(--line)}
