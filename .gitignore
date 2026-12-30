@@ -1,0 +1,19 @@
+node_modules/
+dist/
+coverage/
+*.tgz
+*.log
+.DS_Store
+
+# secrets and sessions
+.env*
+.twousers/
+.vercel
+
+# the owner's private brief
+TWOUSERS_MASTER_PROMPT.md
+
+# build output of examples and tests
+examples/nextjs/.next/
+examples/nextjs/next-env.d.ts
+test-results/

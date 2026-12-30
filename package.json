@@ -1,0 +1,62 @@
+{
+  "name": "twousers",
+  "version": "0.1.0",
+  "description": "Can user B see user A's data? TwoUsers explores your running web app as two test users and shows every place where one person's private data came back to the other, with proof.",
+  "type": "module",
+  "bin": {
+    "twousers": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "practice"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run --project unit",
+    "test:e2e": "vitest run --project e2e",
+    "test:rules": "node scripts/remove-each-rule.mjs",
+    "test:package": "node scripts/test-package.mjs",
+    "eval:fixes": "node scripts/eval-fixes.mjs",
+    "eval:naive": "node scripts/eval-naive.mjs",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "security",
+    "access-control",
+    "idor",
+    "bola",
+    "authorization",
+    "testing",
+    "playwright",
+    "supabase",
+    "row-level-security",
+    "nextjs"
+  ],
+  "author": "Praveen Chourasia",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PRAVEENCHOURASIA01/twousers.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PRAVEENCHOURASIA01/twousers/issues"
+  },
+  "homepage": "https://github.com/PRAVEENCHOURASIA01/twousers#readme",
+  "dependencies": {
+    "parse5": "^8.1.1",
+    "playwright-core": "^1.66.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@fontsource-variable/schibsted-grotesk": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
