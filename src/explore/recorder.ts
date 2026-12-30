@@ -1,5 +1,5 @@
 import type { BrowserContext, CDPSession, Frame, Page, Request, Route } from "playwright-core";
-import type { Exchange, HttpRequest, HttpResponse } from "../types.js";
+import type { Exchange, HttpRequest } from "../types.js";
 import type { Limiter } from "../limiter.js";
 import { decide, type GuardOptions } from "./guard.js";
 
@@ -20,8 +20,8 @@ export class Recorder {
   readonly exchanges: Exchange[] = [];
   readonly stopped: Stopped[] = [];
   readonly sockets = new Set<string>();
-  /** The headers this person's own browser sent, by host. Only used for auth headers. Never written anywhere. */
-  readonly sentHeaders = new Map<string, Map<string, string>>();
+  /** The headers this person's own browser sent, by host, newest value last. Never written anywhere. */
+  readonly sentHeaders = new Map<string, Map<string, string[]>>();
   /** Other hosts the app called for data. */
   readonly dataHosts = new Map<string, number>();
   page = "";
@@ -126,8 +126,11 @@ export class Recorder {
 
   #remember({ url, headers }: HttpRequest): void {
     const { host } = new URL(url);
-    const known = this.sentHeaders.get(host) ?? new Map<string, string>();
-    for (const [name, value] of Object.entries(headers)) if (name !== "cookie") known.set(name, value);
+    const known = this.sentHeaders.get(host) ?? new Map<string, string[]>();
+    for (const [name, value] of Object.entries(headers)) {
+      if (name === "cookie") continue;
+      known.set(name, [...(known.get(name) ?? []).filter((other) => other !== value), value].slice(-20));
+    }
     this.sentHeaders.set(host, known);
   }
 
@@ -153,5 +156,3 @@ function lowerCase(headers: Record<string, string>): Record<string, string> {
 function keepNeeded(headers: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !NOT_NEEDED.test(name)));
 }
-
-export type DirectFetch = (request: HttpRequest) => Promise<HttpResponse>;

@@ -1,0 +1,161 @@
+import { randomBytes } from "node:crypto";
+import type { Exchange, HttpRequest, HttpResponse } from "../types.js";
+import { graphqlOperations } from "../graphql.js";
+import { isSuccess, judge, type Evidence, type Verdict } from "../judge/judge.js";
+import { names } from "../judge/identity.js";
+import { findProof } from "../judge/proof.js";
+import { read } from "../judge/read.js";
+import { requestKey, shapeOfRequest } from "../shape.js";
+import type { Identity } from "./identity.js";
+import { InvalidRun, type WhoIsWho } from "./who.js";
+
+const PER_SHAPE = 3;
+const STATIC_TYPES = /javascript|text\/css|font|image\/x-icon/;
+/** A test sends at most six requests, so this keeps fewer than 50 between two identity checks. */
+const TESTS_PER_CHECK = 8;
+
+export interface ReadTest {
+  key: string;
+  shape: string;
+  request: HttpRequest;
+  page: string | undefined;
+}
+
+export interface ReadResult extends ReadTest {
+  outcome: Verdict;
+  asA: HttpResponse;
+  asB: HttpResponse;
+}
+
+export interface Candidates {
+  tests: ReadTest[];
+  /** Requests of the same shape beyond the first few. */
+  leftOut: number;
+}
+
+/** Chooses which of A's recorded requests to repeat: successful reads on hosts that may be tested. */
+export function chooseReads(a: Identity, recorded: Exchange[], mayTest: (host: string) => boolean): Candidates {
+  const tests = new Map<string, ReadTest>();
+  for (const { request, response, page } of recorded) {
+    if (!isSuccess(response) && response.status !== 304) continue;
+    if (!mayTest(new URL(request.url).host)) continue;
+    const isRead = request.method === "GET" || (request.method === "POST" && !isRefresh(request));
+    if (!isRead) continue;
+    // Scripts, styles and fonts are the same for everyone, unless they hold A's details.
+    if (STATIC_TYPES.test(response.headers["content-type"] ?? "") && findProof(a.person!, request, read(response)).length === 0) continue;
+    const key = requestKey(request);
+    if (!tests.has(key)) tests.set(key, { key, shape: shapeOfRequest(request), request, page });
+  }
+  const perShape = new Map<string, number>();
+  const all = [...tests.values()].sort((x, y) => (x.key < y.key ? -1 : 1));
+  const chosen = all.filter(({ shape }) => {
+    const count = (perShape.get(shape) ?? 0) + 1;
+    perShape.set(shape, count);
+    return count <= PER_SHAPE;
+  });
+  return { tests: chosen, leftOut: all.length - chosen.length };
+}
+
+/** Repeating a session refresh could end the session, so those are never tests. Only GraphQL and listed reads are left. */
+function isRefresh(request: HttpRequest): boolean {
+  return graphqlOperations(request) === null && /refresh|\/tokens?(\/|$)|accounts:lookup/i.test(request.url + (request.body?.toString("utf8") ?? "").slice(0, 500));
+}
+
+export interface ReadContext {
+  a: Identity;
+  b: Identity;
+  visitor: Identity;
+  who: WhoIsWho;
+  reachedByB: ReadonlySet<string>;
+  reachedByVisitor: ReadonlySet<string>;
+  seenByOthers: ReadonlySet<string>;
+  /** Signs both people in again from their open browsers, for example after a token ran out. */
+  refresh: () => Promise<void>;
+  parallel: number;
+  onProgress?: (done: number, total: number) => void;
+}
+
+/** Runs all read tests in small groups, and only keeps a group's results when A and B were both still proven after it. */
+export async function testReads(tests: ReadTest[], context: ReadContext): Promise<ReadResult[]> {
+  const { who, refresh, onProgress } = context;
+  const results: ReadResult[] = [];
+  for (let start = 0; start < tests.length; start += TESTS_PER_CHECK) {
+    const batch = tests.slice(start, start + TESTS_PER_CHECK);
+    for (let attempt = 1; ; attempt++) {
+      if (Math.min(context.a.tokenEnds(), context.b.tokenEnds()) < Date.now() + 5000) await refresh();
+      const answers = await inParallel(batch, context.parallel, async (test) => {
+        const result = await testOne(test, context);
+        onProgress?.(Math.min(tests.length, start + batch.indexOf(test) + 1), tests.length);
+        return result;
+      });
+      if (await who.stillTrue()) {
+        results.push(...answers);
+        break;
+      }
+      // A session ended somewhere in this group, so every "protected" in it is worthless. Sign in again and redo it.
+      if (attempt === 3) throw new InvalidRun("User A or user B stopped being signed in while testing.", "Run `twousers login a` and `twousers login b`, then run again.");
+      await refresh();
+      if (!(await who.stillTrue())) throw new InvalidRun("User A or user B stopped being signed in while testing, and signing in again from the saved session didn't work.", "Run `twousers login a` and `twousers login b`, then run again.");
+    }
+  }
+  return results;
+}
+
+export async function testOne(test: ReadTest, context: ReadContext): Promise<ReadResult> {
+  const { a, b, visitor } = context;
+  const everyone = [a, b];
+  const as = async (identity: Identity, request: HttpRequest): Promise<{ response: HttpResponse; problem?: string }> => {
+    const prepared = identity.prepare(request, a, everyone);
+    if (prepared.problem) return { response: { status: 0, headers: {}, body: Buffer.alloc(0) }, problem: prepared.problem };
+    return { response: await identity.send(prepared.request) };
+  };
+
+  let { request } = test;
+  let first = (await as(a, request)).response;
+  if (mixedUp(first, request, a, b)) {
+    // A got B's details: a shared cache already holds B's answer. Start again at a fresh address, so A fills it.
+    request = withRandomValue(request);
+    first = (await as(a, request)).response;
+  }
+  const second = (await as(a, request)).response;
+  const { response: asB, problem } = await as(b, request);
+
+  const evidence: Evidence = {
+    request,
+    a: [first, second],
+    b: asB,
+    reachedByB: context.reachedByB.has(test.key),
+    reachedByVisitor: context.reachedByVisitor.has(test.key),
+    seenByOthers: context.seenByOthers,
+    ...(problem ? { problem } : {}),
+  };
+  for (;;) {
+    const outcome = judge(evidence, a.person!, b.person!);
+    if ("kind" in outcome) return { ...test, outcome, asA: second, asB };
+    if (outcome.need === "signed-out") evidence.signedOut = (await as(visitor, request)).response;
+    else evidence.freshAsB = (await as(b, withRandomValue(request))).response;
+  }
+}
+
+function mixedUp(answer: HttpResponse, request: HttpRequest, a: Identity, b: Identity): boolean {
+  return request.method === "GET" && !names(a.person!, request, answer) && names(b.person!, request, answer);
+}
+
+function withRandomValue(request: HttpRequest): HttpRequest {
+  const url = new URL(request.url);
+  url.searchParams.set("twousers", randomBytes(6).toString("hex"));
+  return { ...request, url: url.href };
+}
+
+export async function inParallel<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}

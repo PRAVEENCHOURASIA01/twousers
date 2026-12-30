@@ -50,6 +50,10 @@ describe("grouping findings", () => {
       ["GET /templates/:id", 1],
     ]);
   });
+  it("a please-check of the same shape as a proven leak is one more example of it", () => {
+    const groups = group([item("GET /notes/:id", "102", { kind: "please-check", proof: [], values: ["x"] }), item("GET /notes/:id", "101", leak()), item("GET /notes/:id", "103", { kind: "protected" })]);
+    expect(groups.map((entry) => entry.examples.map(({ key }) => key))).toEqual([["101", "102"], ["103"]]);
+  });
   it("does not depend on the order", () => {
     expect(group([...items].reverse())).toEqual(group(items));
   });

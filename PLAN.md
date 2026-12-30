@@ -6,7 +6,7 @@ Tick a box only after its check passes.
 - [x] **1. Practice app:** all 8 leaks and all traps, with tests proving each behaves as described, in both leaky and fixed modes.
 - [x] **2. Judge:** every rule and its tests, using saved requests and no browser.
 - [x] **3. Explorer:** network guard first, then exploring. No sign-out or delete ever reaches the app.
-- [ ] **4. Full run:** every row of "Required results" passes.
+- [x] **4. Full run:** every row of "Required results" passes.
 - [ ] **5. Writes, bearer tokens, IndexedDB and parallel testing.**
 - [ ] **6. Commands and report.**
 - [ ] **7. AI fix** and its measurement.

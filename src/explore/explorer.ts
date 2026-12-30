@@ -1,5 +1,5 @@
 import type { Browser, BrowserContextOptions, Page } from "playwright-core";
-import type { HttpRequest, HttpResponse, Who } from "../types.js";
+import type { HttpRequest, Who } from "../types.js";
 import type { Session } from "../session.js";
 import type { Limiter } from "../limiter.js";
 import { looksLikeId, shapeOfUrl } from "../shape.js";
@@ -224,5 +224,3 @@ function tidyAddress(address: string): URL | null {
   if (!/^#!?\//.test(url.hash)) url.hash = "";
   return url;
 }
-
-export type { HttpResponse };
